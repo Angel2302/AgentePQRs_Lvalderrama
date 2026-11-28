@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import './ConfigPanel.css';
+import PanelFAQ from './PanelFAQ';
 
 const ConfigPanel = ({ isOpen, onClose }) => {
   const [vistaActiva, setVistaActiva] = useState('menu');
@@ -68,6 +69,18 @@ const ConfigPanel = ({ isOpen, onClose }) => {
         <div className="config-item-text">
           <h5>Precisión del Asistente</h5>
           <p>Nivel de similitud para respuestas automáticas</p>
+        </div>
+        <div className="config-item-arrow">›</div>
+      </div>
+
+      <div
+        className="config-menu-item"
+        onClick={() => { setVistaActiva('faq'); setMensaje({ tipo: '', texto: '' }); }}
+      >
+        <div className="config-item-icon">💬</div>
+        <div className="config-item-text">
+          <h5>Preguntas Frecuentes</h5>
+          <p>Botones con respuesta inmediata en la pantalla del chat</p>
         </div>
         <div className="config-item-arrow">›</div>
       </div>
@@ -158,7 +171,7 @@ const ConfigPanel = ({ isOpen, onClose }) => {
   return (
     <>
       <div className="config-overlay" onClick={onClose}></div>
-      <div className="config-drawer">
+      <div className="config-drawer" style={vistaActiva === 'faq' ? { width: '520px', maxWidth: '100vw' } : undefined}>
         <div className="config-drawer-header">
           {vistaActiva !== 'menu' ? (
             <button className="config-back-btn" onClick={() => setVistaActiva('menu')}>
@@ -174,6 +187,7 @@ const ConfigPanel = ({ isOpen, onClose }) => {
           {vistaActiva === 'menu' && renderMenu()}
           {vistaActiva === 'politicas' && renderPoliticas()}
           {vistaActiva === 'similitud' && renderSimilitud()}
+          {vistaActiva === 'faq' && <PanelFAQ />}
         </div>
       </div>
     </>

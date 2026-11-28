@@ -111,17 +111,25 @@ async def procesar_mensaje_usuario(peticion: PeticionUsuario, db: AsyncSession =
         }
     # ---------------------------------------------------------
 
-    logger.info(f"Enviando consulta a Dify Cloud para sesión: {sesion.id}")
-    respuesta_bruta_dify = await consultar_agente_dify(
-        pregunta=peticion.texto_pregunta,
-        identificador_usuario=str(sesion.id)
+    # Si el usuario pide hablar con una persona, se ofrece el asesor sin gastar una llamada a Dify
+    resultado_enrutamiento = await evaluar_y_enrutar_respuesta(
+        db=db,
+        sesion_id=sesion.id,
+        peticion_usuario=peticion.texto_pregunta
     )
 
-    resultado_enrutamiento = await evaluar_y_enrutar_respuesta(
-        db=db, 
-        sesion_id=sesion.id, 
-        respuesta_dify=respuesta_bruta_dify
-    )
+    if not resultado_enrutamiento or "accion" not in resultado_enrutamiento:
+        logger.info(f"Enviando consulta a Dify Cloud para sesión: {sesion.id}")
+        respuesta_bruta_dify = await consultar_agente_dify(
+            pregunta=peticion.texto_pregunta,
+            identificador_usuario=str(sesion.id)
+        )
+
+        resultado_enrutamiento = await evaluar_y_enrutar_respuesta(
+            db=db,
+            sesion_id=sesion.id,
+            respuesta_dify=respuesta_bruta_dify
+        )
 
     # Reestructuración de la respuesta final para admitir el paso de "opciones" (botones) al frontend
     respuesta_final = {

@@ -1,0 +1,120 @@
+/* Pantalla de Auditoría - todas las clases llevan prefijo au- */
+
+.au-tarjeta {
+  background: #fff; border-radius: 8px; padding: 1.5rem;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  display: flex; flex-direction: column; min-width: 0;
+}
+
+.au-encabezado { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 1rem; }
+.au-titulo { color: #1b4d3e; margin: 0; font-size: 1.35rem; }
+.au-subtitulo { color: #6b7280; font-size: 0.85rem; margin: 4px 0 0; }
+
+.au-herramientas { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.au-fecha { display: flex; flex-direction: column; gap: 3px; font-size: 0.7rem; color: #6b7280; font-weight: 600; }
+.au-fecha input, .au-buscar {
+  padding: 8px 10px; border: 1px solid #ccd0d5; border-radius: 6px; font-size: 0.85rem; background: #fff; font-family: inherit;
+}
+.au-buscar { width: 230px; }
+.au-fecha input:focus, .au-buscar:focus { outline: none; border-color: #1b4d3e; box-shadow: 0 0 0 2px #c8e6c9; }
+
+/* Botones */
+.au-btn {
+  padding: 8px 14px; border-radius: 6px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+  border: 1px solid transparent; transition: all 0.15s; white-space: nowrap; font-family: inherit;
+}
+.au-btn:disabled { opacity: 0.55; cursor: wait; }
+.au-btn-gris { background: #e9ecef; color: #333; }
+.au-btn-gris:hover { background: #dde1e5; }
+.au-btn-borde { background: #fff; color: #1b4d3e; border-color: #1b4d3e; }
+.au-btn-borde:hover:not(:disabled) { background: #e8f5e9; }
+.au-btn-solido { background: #1b4d3e; color: #fff; }
+.au-btn-solido:hover { background: #12352a; }
+.au-btn-chico { padding: 5px 10px; font-size: 0.75rem; }
+
+/* Pestañas */
+.au-pestanas { display: flex; gap: 4px; border-bottom: 2px solid #e5e7eb; margin-bottom: 12px; }
+.au-pestanas button {
+  background: none; border: none; padding: 10px 16px; cursor: pointer; font-size: 0.88rem; font-weight: 600;
+  color: #6b7280; border-bottom: 3px solid transparent; margin-bottom: -2px; font-family: inherit;
+}
+.au-pestanas button:hover { color: #1b4d3e; }
+.au-pestanas button.activa { color: #1b4d3e; border-bottom-color: #1b4d3e; }
+.au-contador { background: #e8f5e9; color: #1b4d3e; border-radius: 10px; padding: 1px 8px; font-size: 0.72rem; margin-left: 4px; }
+
+.au-error { background: #fdecea; color: #c62828; border: 1px solid #f5c2c0; border-radius: 6px; padding: 10px 12px; font-size: 0.85rem; margin-bottom: 10px; }
+.au-cargando { text-align: center; color: #6b7280; padding: 2rem 0; }
+
+/* Tabla con scroll horizontal y cabecera fija */
+.au-tabla-wrap { overflow: auto; max-height: calc(100vh - 360px); min-height: 240px; border: 1px solid #e5e7eb; border-radius: 8px; }
+.au-tabla { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.83rem; }
+.au-tabla th, .au-tabla td { padding: 10px 12px; text-align: left; vertical-align: middle; border-bottom: 1px solid #eef0f2; }
+.au-tabla thead th { background: #f8f9fa; position: sticky; top: 0; z-index: 2; border-bottom: 1px solid #dee2e6; white-space: nowrap; }
+.au-tabla .au-fila-filtros th { top: 41px; z-index: 1; padding: 6px 8px; background: #fff; border-bottom: 2px solid #dee2e6; }
+.au-tabla tbody tr:hover { background: #f6faf7; }
+.au-tabla .der { text-align: right; }
+.au-tabla .centro { text-align: center; }
+
+.au-orden {
+  background: none; border: none; cursor: pointer; font: inherit; font-weight: 700; color: #374151;
+  display: inline-flex; align-items: center; gap: 6px; padding: 0;
+}
+.au-orden:hover { color: #1b4d3e; }
+.au-flecha { font-size: 0.65rem; color: #b0b6bd; }
+.au-flecha.activa { color: #1b4d3e; }
+
+.au-fila-filtros input, .au-fila-filtros select {
+  width: 100%; padding: 5px 7px; border: 1px solid #d5d9de; border-radius: 4px; font-size: 0.75rem; font-family: inherit; background: #fff;
+}
+.au-fila-filtros input:focus, .au-fila-filtros select:focus { outline: none; border-color: #1b4d3e; }
+.au-limpiar { background: none; border: none; color: #c62828; font-size: 0.75rem; font-weight: 600; cursor: pointer; text-decoration: underline; }
+
+.au-fuerte { font-weight: 600; color: #1f2937; }
+.au-sub { font-size: 0.72rem; color: #6b7280; }
+.au-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.35; }
+.au-vacio { text-align: center; color: #888; padding: 28px 12px !important; }
+.au-neg { color: #c62828; font-weight: 700; }
+.au-pos { color: #2e7d32; font-weight: 700; }
+
+/* Etiquetas de estado */
+.au-chip { display: inline-block; padding: 3px 9px; border-radius: 10px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.au-chip.verde { background: #e8f5e9; color: #2e7d32; }
+.au-chip.ambar { background: #fff3cd; color: #856404; }
+.au-chip.azul { background: #e3f2fd; color: #1976d2; }
+.au-chip.rojo { background: #fdecea; color: #c62828; }
+.au-chip.gris { background: #eef0f2; color: #555; }
+
+/* Pie y paginación */
+.au-pie { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 12px; font-size: 0.8rem; color: #6b7280; }
+.au-paginacion { display: flex; align-items: center; gap: 6px; }
+.au-paginacion label { display: flex; align-items: center; gap: 6px; margin-right: 10px; }
+.au-paginacion select { padding: 4px 6px; border: 1px solid #ccd0d5; border-radius: 4px; font-family: inherit; }
+.au-paginacion button { width: 30px; height: 30px; border: 1px solid #ccd0d5; background: #fff; border-radius: 4px; cursor: pointer; color: #1b4d3e; font-weight: 700; }
+.au-paginacion button:hover:not(:disabled) { background: #e8f5e9; border-color: #1b4d3e; }
+.au-paginacion button:disabled { opacity: 0.35; cursor: default; }
+.au-paginacion > span { margin: 0 6px; }
+
+/* Modales */
+.au-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; justify-content: center; align-items: center; z-index: 1000; }
+.au-modal { background: #fff; width: 640px; max-width: 94vw; max-height: 86vh; border-radius: 8px; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,0.3); overflow: hidden; }
+.au-modal-cab { padding: 1rem 1.5rem; background: #1b4d3e; color: #fff; display: flex; justify-content: space-between; align-items: center; }
+.au-modal-cab h3 { margin: 0; font-size: 1rem; }
+.au-modal-cab button { background: none; border: none; color: #fff; font-size: 1.2rem; cursor: pointer; }
+.au-modal-datos { padding: 0.8rem 1.5rem; background: #f8f9fa; border-bottom: 1px solid #eee; font-size: 0.8rem; color: #555; display: flex; flex-direction: column; gap: 4px; }
+
+.au-chat { flex: 1; overflow-y: auto; padding: 1.2rem 1.5rem; display: flex; flex-direction: column; gap: 10px; min-height: 200px; }
+.au-msg { max-width: 82%; padding: 10px 14px; border-radius: 8px; font-size: 0.85rem; overflow-wrap: anywhere; white-space: pre-wrap; background: #2980b9; color: #fff; align-self: flex-start; }
+.au-msg.usuario { align-self: flex-end; background: #e9ecef; color: #333; }
+.au-msg.asesor { background: #1b4d3e; }
+.au-msg.sistema { background: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
+.au-msg-quien { font-size: 0.65rem; opacity: 0.8; margin-bottom: 4px; text-transform: uppercase; }
+
+.au-detalle { padding: 1.2rem 1.5rem; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; font-size: 0.85rem; }
+.au-metricas { display: flex; gap: 10px; flex-wrap: wrap; }
+.au-metricas > div { flex: 1; min-width: 90px; background: #f8f9fa; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.au-metricas span:first-child { font-size: 0.68rem; color: #6b7280; text-transform: uppercase; font-weight: 700; }
+.au-metricas strong { font-size: 1rem; color: #1b4d3e; }
+.au-bloque h4 { margin: 0 0 4px; font-size: 0.78rem; color: #1b4d3e; text-transform: uppercase; }
+.au-bloque p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: #333; margin: 0 0 4px; }
+.au-bloque small, .au-detalle > small { color: #6b7280; font-size: 0.75rem; }
+.au-bloque a { color: #1b4d3e; font-weight: 600; overflow-wrap: anywhere; }

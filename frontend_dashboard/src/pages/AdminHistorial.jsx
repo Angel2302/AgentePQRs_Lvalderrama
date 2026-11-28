@@ -1,173 +1,431 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import axios from 'axios';
 import '../Dashboard.css';
+import '../Auditoria.css';
 
-const API_BASE_URL = "http://localhost:8000/api/v1/admin";
+const API_ADMIN = 'http://localhost:8000/api/v1/admin';
+const API = `${API_ADMIN}/auditoria`;
 
+const TAM_PAGINA = [25, 50, 100];
+
+const ETIQUETA_DECISION = {
+  respondida: 'Respondida',
+  cortesia: 'Cortesía',
+  sin_informacion: 'Sin información',
+  bloqueada_umbral: 'Bloqueada por umbral',
+};
+
+// ------------------------------------------------------------------------------
+// Definición de columnas. Cada pestaña es solo una lista de columnas:
+//   tipo 'texto'  -> filtro "contiene"
+//   tipo 'lista'  -> filtro desplegable con los valores existentes
+//   tipo 'numero' -> filtro "mayor o igual a"
+// ------------------------------------------------------------------------------
+const chip = (clase, texto) => <span className={`au-chip ${clase}`}>{texto}</span>;
+
+const clasePorEstado = (e) =>
+  e === 'cerrada' ? 'verde' : e === 'en_cola' ? 'ambar' : e === 'atencion_humana' ? 'azul' : 'gris';
+
+const clasePorDecision = (d) =>
+  d === 'respondida' ? 'verde' : d === 'cortesia' ? 'gris' : d === 'sin_informacion' ? 'ambar' : 'rojo';
+
+const COLUMNAS_CONVERSACIONES = [
+  { clave: 'creado', etiqueta: 'Fecha', tipo: 'texto', valor: (r) => r.creado, ancho: 150 },
+  {
+    clave: 'nombre', etiqueta: 'Usuario', tipo: 'texto', valor: (r) => r.nombre, ancho: 210,
+    render: (r) => (<><div className="au-fuerte">{r.nombre}</div><div className="au-sub">{r.documento}</div></>),
+  },
+  { clave: 'perfil', etiqueta: 'Perfil', tipo: 'lista', valor: (r) => r.perfil || '—', ancho: 120 },
+  { clave: 'sede', etiqueta: 'Sede', tipo: 'lista', valor: (r) => r.sede || '—', ancho: 130 },
+  {
+    clave: 'correo', etiqueta: 'Contacto', tipo: 'texto', valor: (r) => `${r.correo} ${r.celular}`, ancho: 230,
+    render: (r) => (<><div>{r.correo}</div><div className="au-sub">{r.celular}</div></>),
+  },
+  {
+    clave: 'estado', etiqueta: 'Estado', tipo: 'lista', valor: (r) => r.estado_etiqueta, ancho: 140,
+    render: (r) => chip(clasePorEstado(r.estado), r.estado_etiqueta),
+  },
+  { clave: 'duracion_min', etiqueta: 'Duración (min)', tipo: 'numero', valor: (r) => r.duracion_min, ancho: 120, alinear: 'der' },
+  { clave: 'preguntas', etiqueta: 'Preguntas', tipo: 'numero', valor: (r) => r.preguntas, ancho: 100, alinear: 'der' },
+  { clave: 'sin_respuesta', etiqueta: 'Sin respuesta', tipo: 'numero', valor: (r) => r.sin_respuesta, ancho: 120, alinear: 'der' },
+  {
+    clave: 'con_asesor', etiqueta: 'Asesor', tipo: 'lista', valor: (r) => (r.con_asesor ? 'Sí' : 'No'), ancho: 90,
+    render: (r) => chip(r.con_asesor ? 'azul' : 'gris', r.con_asesor ? 'Sí' : 'No'),
+  },
+];
+
+const fmtNum = (v, sufijo = '') => (v === null || v === undefined ? '—' : `${v}${sufijo}`);
+
+const COLUMNAS_RESPUESTAS = [
+  { clave: 'fecha', etiqueta: 'Fecha', tipo: 'texto', valor: (r) => r.fecha, ancho: 150 },
+  { clave: 'usuario', etiqueta: 'Usuario', tipo: 'texto', valor: (r) => r.usuario, ancho: 150,
+    render: (r) => (<><div className="au-fuerte">{r.usuario}</div><div className="au-sub">{r.perfil} · {r.sede}</div></>) },
+  { clave: 'pregunta', etiqueta: 'Pregunta', tipo: 'texto', valor: (r) => r.pregunta, ancho: 280,
+    render: (r) => <div className="au-clamp">{r.pregunta}</div> },
+  { clave: 'respuesta', etiqueta: 'Respuesta del agente', tipo: 'texto', valor: (r) => r.respuesta, ancho: 320,
+    render: (r) => <div className="au-clamp">{r.respuesta}</div> },
+  { clave: 'decision', etiqueta: 'Decisión', tipo: 'lista', valor: (r) => ETIQUETA_DECISION[r.decision] || r.decision, ancho: 170,
+    render: (r) => chip(clasePorDecision(r.decision), ETIQUETA_DECISION[r.decision] || r.decision) },
+  { clave: 'confianza_pct', etiqueta: 'Similitud', tipo: 'numero', valor: (r) => r.confianza_pct, ancho: 100, alinear: 'der',
+    render: (r) => fmtNum(r.confianza_pct, '%') },
+  { clave: 'umbral_pct', etiqueta: 'Umbral', tipo: 'numero', valor: (r) => r.umbral_pct, ancho: 90, alinear: 'der',
+    render: (r) => fmtNum(r.umbral_pct, '%') },
+  { clave: 'margen_pct', etiqueta: 'Margen', tipo: 'numero', valor: (r) => r.margen_pct, ancho: 90, alinear: 'der',
+    render: (r) => (r.margen_pct === null || r.margen_pct === undefined ? '—'
+      : <span className={r.margen_pct < 0 ? 'au-neg' : 'au-pos'}>{r.margen_pct > 0 ? '+' : ''}{r.margen_pct}</span>) },
+  { clave: 'segundos_respuesta', etiqueta: 'Tiempo (s)', tipo: 'numero', valor: (r) => r.segundos_respuesta, ancho: 100, alinear: 'der',
+    render: (r) => fmtNum(r.segundos_respuesta) },
+  { clave: 'estado_sesion', etiqueta: 'Estado sesión', tipo: 'lista', valor: (r) => r.estado_sesion.replace('_', ' '), ancho: 140 },
+];
+
+// ------------------------------------------------------------------------------
+// Tabla genérica: orden, filtros por columna y paginación
+// ------------------------------------------------------------------------------
+const comparar = (a, b) => {
+  const va = a ?? '', vb = b ?? '';
+  if (typeof va === 'number' && typeof vb === 'number') return va - vb;
+  return String(va).localeCompare(String(vb), 'es', { sensitivity: 'base', numeric: true });
+};
+
+const TablaDatos = ({ columnas, filas, busqueda, acciones, filaClave, vacio }) => {
+  const [orden, setOrden] = useState({ clave: columnas[0].clave, dir: 'desc' });
+  const [filtros, setFiltros] = useState({});
+  const [pagina, setPagina] = useState(1);
+  const [tam, setTam] = useState(25);
+
+  const opcionesLista = useMemo(() => {
+    const mapa = {};
+    columnas.filter((c) => c.tipo === 'lista').forEach((c) => {
+      mapa[c.clave] = [...new Set(filas.map((f) => c.valor(f)))].sort(comparar);
+    });
+    return mapa;
+  }, [columnas, filas]);
+
+  const filtradas = useMemo(() => {
+    const q = busqueda.trim().toLowerCase();
+    return filas.filter((f) => {
+      if (q && !columnas.some((c) => String(c.valor(f) ?? '').toLowerCase().includes(q))) return false;
+      return columnas.every((c) => {
+        const fv = filtros[c.clave];
+        if (fv === undefined || fv === '') return true;
+        const v = c.valor(f);
+        if (c.tipo === 'texto') return String(v ?? '').toLowerCase().includes(String(fv).toLowerCase());
+        if (c.tipo === 'lista') return String(v) === fv;
+        if (c.tipo === 'numero') return v !== null && v !== undefined && Number(v) >= Number(fv);
+        return true;
+      });
+    });
+  }, [filas, filtros, busqueda, columnas]);
+
+  const ordenadas = useMemo(() => {
+    const col = columnas.find((c) => c.clave === orden.clave) || columnas[0];
+    const copia = [...filtradas].sort((a, b) => comparar(col.valor(a), col.valor(b)));
+    return orden.dir === 'asc' ? copia : copia.reverse();
+  }, [filtradas, orden, columnas]);
+
+  // Si el filtro reduce los resultados, volvemos a la primera página.
+  useEffect(() => { setPagina(1); }, [filtros, busqueda, tam]);
+
+  const totalPaginas = Math.max(1, Math.ceil(ordenadas.length / tam));
+  const paginaSegura = Math.min(pagina, totalPaginas);
+  const inicio = (paginaSegura - 1) * tam;
+  const visibles = ordenadas.slice(inicio, inicio + tam);
+  const hayFiltros = Object.values(filtros).some((v) => v !== '' && v !== undefined);
+
+  const alternarOrden = (clave) =>
+    setOrden((o) => (o.clave === clave ? { clave, dir: o.dir === 'asc' ? 'desc' : 'asc' } : { clave, dir: 'asc' }));
+
+  const cambiarFiltro = (clave, valor) => setFiltros((f) => ({ ...f, [clave]: valor }));
+
+  return (
+    <>
+      <div className="au-tabla-wrap">
+        <table className="au-tabla">
+          <thead>
+            <tr>
+              {columnas.map((c) => (
+                <th key={c.clave} style={{ minWidth: c.ancho }} className={c.alinear === 'der' ? 'der' : ''}>
+                  <button type="button" className="au-orden" onClick={() => alternarOrden(c.clave)} title="Ordenar">
+                    {c.etiqueta}
+                    <span className={`au-flecha ${orden.clave === c.clave ? 'activa' : ''}`}>
+                      {orden.clave === c.clave ? (orden.dir === 'asc' ? '▲' : '▼') : '↕'}
+                    </span>
+                  </button>
+                </th>
+              ))}
+              {acciones && <th style={{ minWidth: 110 }} className="centro">Detalle</th>}
+            </tr>
+            <tr className="au-fila-filtros">
+              {columnas.map((c) => (
+                <th key={c.clave}>
+                  {c.tipo === 'lista' ? (
+                    <select value={filtros[c.clave] ?? ''} onChange={(e) => cambiarFiltro(c.clave, e.target.value)}>
+                      <option value="">Todos</option>
+                      {(opcionesLista[c.clave] || []).map((o) => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                  ) : c.tipo === 'numero' ? (
+                    <input type="number" min="0" placeholder="≥" value={filtros[c.clave] ?? ''}
+                      onChange={(e) => cambiarFiltro(c.clave, e.target.value)} />
+                  ) : (
+                    <input type="text" placeholder="Filtrar..." value={filtros[c.clave] ?? ''}
+                      onChange={(e) => cambiarFiltro(c.clave, e.target.value)} />
+                  )}
+                </th>
+              ))}
+              {acciones && (
+                <th className="centro">
+                  {hayFiltros && <button type="button" className="au-limpiar" onClick={() => setFiltros({})}>Limpiar</button>}
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {visibles.map((f) => (
+              <tr key={filaClave(f)}>
+                {columnas.map((c) => (
+                  <td key={c.clave} className={c.alinear === 'der' ? 'der' : ''}>
+                    {c.render ? c.render(f) : fmtNum(c.valor(f))}
+                  </td>
+                ))}
+                {acciones && <td className="centro">{acciones(f)}</td>}
+              </tr>
+            ))}
+            {visibles.length === 0 && (
+              <tr><td colSpan={columnas.length + (acciones ? 1 : 0)} className="au-vacio">{vacio}</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="au-pie">
+        <span>
+          {ordenadas.length === 0 ? '0 registros' : `Mostrando ${inicio + 1}–${Math.min(inicio + tam, ordenadas.length)} de ${ordenadas.length}`}
+          {ordenadas.length !== filas.length && ` (filtrado de ${filas.length})`}
+        </span>
+        <div className="au-paginacion">
+          <label>
+            Filas
+            <select value={tam} onChange={(e) => setTam(Number(e.target.value))}>
+              {TAM_PAGINA.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={() => setPagina(1)} disabled={paginaSegura === 1}>«</button>
+          <button type="button" onClick={() => setPagina(paginaSegura - 1)} disabled={paginaSegura === 1}>‹</button>
+          <span>Página {paginaSegura} de {totalPaginas}</span>
+          <button type="button" onClick={() => setPagina(paginaSegura + 1)} disabled={paginaSegura === totalPaginas}>›</button>
+          <button type="button" onClick={() => setPagina(totalPaginas)} disabled={paginaSegura === totalPaginas}>»</button>
+        </div>
+      </div>
+    </>
+  );
+};
+
+// ------------------------------------------------------------------------------
+// Página
+// ------------------------------------------------------------------------------
 const AdminHistorial = () => {
-  const [sesiones, setSesiones] = useState([]);
+  const [pestana, setPestana] = useState('conversaciones');
+  const [conversaciones, setConversaciones] = useState([]);
+  const [respuestas, setRespuestas] = useState([]);
   const [cargando, setCargando] = useState(true);
-  const [busqueda, setBusqueda] = useState("");
-  const [filtroFecha, setFiltroFecha] = useState("");
-  
+  const [error, setError] = useState('');
+  const [busqueda, setBusqueda] = useState('');
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
+  const [descargando, setDescargando] = useState(false);
+
   const [sesionActiva, setSesionActiva] = useState(null);
-  const [transcripcion, setTranscripcion] = useState([]);
+  const [transcripcion, setTranscripcion] = useState(null);
+  const [detalle, setDetalle] = useState(null);
 
-  useEffect(() => {
-    cargarHistorial();
-  }, []);
+  const parametros = useMemo(() => {
+    const p = {};
+    if (desde) p.desde = desde;
+    if (hasta) p.hasta = hasta;
+    return p;
+  }, [desde, hasta]);
 
-  const cargarHistorial = async () => {
+  const cargar = useCallback(async () => {
     setCargando(true);
+    setError('');
     try {
-      const response = await axios.get(`${API_BASE_URL}/historial-completo`);
-      setSesiones(response.data);
-    } catch (error) {
-      console.error("Error al cargar historial general:", error);
+      const [c, r] = await Promise.all([
+        axios.get(`${API}/conversaciones`, { params: parametros }),
+        axios.get(`${API}/respuestas-ia`, { params: parametros }),
+      ]);
+      setConversaciones(c.data);
+      setRespuestas(r.data);
+    } catch (e) {
+      console.error('Error al cargar la auditoría:', e);
+      setError('No se pudo cargar la información. Verifica que el servidor esté en línea.');
     } finally {
       setCargando(false);
     }
-  };
+  }, [parametros]);
+
+  useEffect(() => { cargar(); }, [cargar]);
 
   const abrirConversacion = async (sesion) => {
     setSesionActiva(sesion);
+    setTranscripcion(null);
     try {
-      const res = await axios.get(`${API_BASE_URL}/sesiones/${sesion.id}/historial`);
+      const res = await axios.get(`${API_ADMIN}/sesiones/${sesion.id}/historial`);
       setTranscripcion(res.data);
-    } catch (error) {
-      console.error("No se pudo cargar la transcripción:", error);
+    } catch (e) {
+      console.error('No se pudo cargar la transcripción:', e);
       setTranscripcion([]);
     }
   };
 
-  const calcularDuracion = (inicio, fin) => {
-    const diff = (new Date(fin) - new Date(inicio)) / 60000; 
-    return Math.max(diff, 1).toFixed(0); 
+  const descargarCsv = async () => {
+    setDescargando(true);
+    try {
+      const res = await axios.get(`${API}/respuestas-ia/csv`, { params: parametros, responseType: 'blob' });
+      const url = window.URL.createObjectURL(res.data);
+      const enlace = document.createElement('a');
+      const hoy = new Date().toISOString().slice(0, 10);
+      enlace.href = url;
+      enlace.download = `auditoria_respuestas_agente_${hoy}.csv`;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error('No se pudo descargar el CSV:', e);
+      setError('No se pudo generar el archivo CSV.');
+    } finally {
+      setDescargando(false);
+    }
   };
 
-  const sesionesFiltradas = sesiones.filter(s => {
-    const cumpleBusqueda = s.nombre.toLowerCase().includes(busqueda.toLowerCase()) || 
-                           s.documento.includes(busqueda) || 
-                           s.correo.toLowerCase().includes(busqueda.toLowerCase());
-    const cumpleFecha = filtroFecha ? s.creado.startsWith(filtroFecha) : true;
-    return cumpleBusqueda && cumpleFecha;
-  });
+  const etiquetaEmisor = (e) => (e === 'bot' ? 'Agente PQR' : e === 'asesor' ? 'Asesor' : e === 'sistema' ? 'Sistema' : 'Usuario');
 
   return (
     <div className="estadisticas-container">
-      <div style={{ backgroundColor: '#fff', borderRadius: '8px', padding: '1.5rem', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', height: '100%', display: 'flex', flexDirection: 'column' }}>
-        
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-          <h2 style={{ color: '#1b4d3e', margin: 0 }}>Historial de Conversaciones</h2>
-          <div style={{ display: 'flex', gap: '10px' }}>
-            <input 
-              type="date" 
-              value={filtroFecha}
-              onChange={(e) => setFiltroFecha(e.target.value)}
-              style={{ padding: '8px 12px', border: '1px solid #ccc', borderRadius: '4px' }}
+      <div className="au-tarjeta">
+        <div className="au-encabezado">
+          <div>
+            <h2 className="au-titulo">Auditoría</h2>
+            <p className="au-subtitulo">Revisa las conversaciones y cómo respondió el agente a cada pregunta.</p>
+          </div>
+          <div className="au-herramientas">
+            <label className="au-fecha">Desde
+              <input type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} />
+            </label>
+            <label className="au-fecha">Hasta
+              <input type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} />
+            </label>
+            <input
+              type="text" className="au-buscar" placeholder="Buscar en toda la tabla..."
+              value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
             />
-            <input 
-              type="text" 
-              placeholder="Buscar por cédula, nombre o correo..." 
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              style={{ padding: '8px 12px', border: '1px solid #ccc', borderRadius: '4px', width: '300px' }}
-            />
-            <button onClick={cargarHistorial} style={{ padding: '8px 12px', backgroundColor: '#e9ecef', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>🔄 Recargar</button>
+            <button type="button" className="au-btn au-btn-gris" onClick={cargar}>🔄 Recargar</button>
+            <button type="button" className="au-btn au-btn-borde" onClick={descargarCsv} disabled={descargando}
+              title="Descarga las respuestas del agente (sin conversaciones con asesores) para Excel">
+              {descargando ? 'Generando...' : '⬇ Descargar CSV'}
+            </button>
           </div>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto' }}>
-          {cargando ? (
-            <p style={{ textAlign: 'center', marginTop: '2rem', color: '#666' }}>Cargando base de datos...</p>
-          ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-              <thead>
-                <tr style={{ backgroundColor: '#f8f9fa', borderBottom: '2px solid #dee2e6', textAlign: 'left' }}>
-                  <th style={{ padding: '12px' }}>Registro</th>
-                  <th style={{ padding: '12px' }}>Usuario</th>
-                  <th style={{ padding: '12px' }}>Identificación</th>
-                  <th style={{ padding: '12px' }}>Contacto</th>
-                  <th style={{ padding: '12px' }}>Estado y Duración</th>
-                  <th style={{ padding: '12px', textAlign: 'center' }}>Auditoría</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sesionesFiltradas.map((s) => (
-                  <tr key={s.id} style={{ borderBottom: '1px solid #eee' }}>
-                    <td style={{ padding: '12px' }}>{s.creado}</td>
-                    <td style={{ padding: '12px', fontWeight: '500' }}>{s.nombre}</td>
-                    <td style={{ padding: '12px' }}>{s.documento}<br/><span style={{fontSize: '0.7rem', color: '#666'}}>{s.rol} - {s.sede}</span></td>
-                    <td style={{ padding: '12px' }}>{s.correo}<br/>{s.celular}</td>
-                    <td style={{ padding: '12px' }}>
-                      <span style={{ 
-                        padding: '4px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: 'bold', display: 'inline-block', marginBottom: '4px',
-                        backgroundColor: s.estado === 'cerrada' ? '#e8f5e9' : (s.estado === 'en_cola' ? '#fff3cd' : '#e3f2fd'),
-                        color: s.estado === 'cerrada' ? '#2e7d32' : (s.estado === 'en_cola' ? '#856404' : '#1976d2')
-                      }}>
-                        {s.estado.toUpperCase().replace('_', ' ')}
-                      </span>
-                      <br/>
-                      <span style={{fontSize: '0.75rem', color: '#555', fontWeight: 'bold'}}>
-                        Total: {calcularDuracion(s.creado, s.actualizado)} min.
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px', textAlign: 'center' }}>
-                      <button 
-                        onClick={() => abrirConversacion(s)}
-                        style={{ backgroundColor: '#1b4d3e', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', fontSize: '0.75rem' }}
-                      >
-                        Leer Chat
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {sesionesFiltradas.length === 0 && (
-                  <tr>
-                    <td colSpan="6" style={{ padding: '20px', textAlign: 'center', color: '#888' }}>No se encontraron registros.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          )}
+        <div className="au-pestanas" role="tablist">
+          <button type="button" role="tab" aria-selected={pestana === 'conversaciones'}
+            className={pestana === 'conversaciones' ? 'activa' : ''} onClick={() => setPestana('conversaciones')}>
+            Conversaciones <span className="au-contador">{conversaciones.length}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={pestana === 'respuestas'}
+            className={pestana === 'respuestas' ? 'activa' : ''} onClick={() => setPestana('respuestas')}>
+            Respuestas del agente <span className="au-contador">{respuestas.length}</span>
+          </button>
         </div>
+
+        {error && <div className="au-error">{error}</div>}
+
+        {cargando ? (
+          <p className="au-cargando">Cargando información...</p>
+        ) : pestana === 'conversaciones' ? (
+          <TablaDatos
+            key="conv" columnas={COLUMNAS_CONVERSACIONES} filas={conversaciones} busqueda={busqueda}
+            filaClave={(f) => f.id} vacio="No se encontraron conversaciones."
+            acciones={(f) => (
+              <button type="button" className="au-btn au-btn-solido au-btn-chico" onClick={() => abrirConversacion(f)}>Leer chat</button>
+            )}
+          />
+        ) : (
+          <TablaDatos
+            key="resp" columnas={COLUMNAS_RESPUESTAS} filas={respuestas} busqueda={busqueda}
+            filaClave={(f) => `${f.id_conversacion}-${f.turno}`} vacio="No hay respuestas del agente en este periodo."
+            acciones={(f) => (
+              <button type="button" className="au-btn au-btn-borde au-btn-chico" onClick={() => setDetalle(f)}>Ver detalle</button>
+            )}
+          />
+        )}
       </div>
 
+      {/* ---------- Modal: transcripción completa ---------- */}
       {sesionActiva && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
-          <div style={{ backgroundColor: 'white', width: '600px', height: '80vh', borderRadius: '8px', display: 'flex', flexDirection: 'column', boxShadow: '0 10px 30px rgba(0,0,0,0.3)' }}>
-            <div style={{ padding: '1rem 1.5rem', backgroundColor: '#1b4d3e', color: 'white', borderTopLeftRadius: '8px', borderTopRightRadius: '8px', display: 'flex', justifyContent: 'space-between' }}>
-              <h3 style={{ margin: 0, fontSize: '1rem' }}>Transcripción: {sesionActiva.nombre}</h3>
-              <button onClick={() => setSesionActiva(null)} style={{ background: 'none', border: 'none', color: 'white', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+        <div className="modal-overlay au-overlay" onClick={() => setSesionActiva(null)}>
+          <div className="modal-content au-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="au-modal-cab">
+              <h3>Transcripción: {sesionActiva.nombre}</h3>
+              <button type="button" onClick={() => setSesionActiva(null)} aria-label="Cerrar">✕</button>
             </div>
-            
-            <div style={{ padding: '1rem 1.5rem', backgroundColor: '#f8f9fa', borderBottom: '1px solid #eee', fontSize: '0.8rem', color: '#555', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <div><strong>Documento:</strong> {sesionActiva.documento} | <strong>Correo:</strong> {sesionActiva.correo} | <strong>Celular:</strong> {sesionActiva.celular}</div>
-              <div><strong>Sede/Rol:</strong> {sesionActiva.sede} ({sesionActiva.rol})</div>
-              <div><strong>Duración Total de la Sesión:</strong> {calcularDuracion(sesionActiva.creado, sesionActiva.actualizado)} minutos</div>
+            <div className="au-modal-datos">
+              <div><strong>Documento:</strong> {sesionActiva.documento} · <strong>Correo:</strong> {sesionActiva.correo} · <strong>Celular:</strong> {sesionActiva.celular}</div>
+              <div><strong>Sede / Perfil:</strong> {sesionActiva.sede} ({sesionActiva.perfil}) · <strong>Duración:</strong> {sesionActiva.duracion_min} min</div>
             </div>
-
-            <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {transcripcion.map((msg, i) => (
-                <div key={i} style={{ 
-                  alignSelf: msg.emisor === 'usuario' ? 'flex-end' : 'flex-start',
-                  backgroundColor: msg.emisor === 'usuario' ? '#e9ecef' : (msg.emisor === 'bot' ? '#2980b9' : (msg.emisor === 'asesor' ? '#1b4d3e' : '#fff3cd')),
-                  color: msg.emisor === 'usuario' ? '#333' : (msg.emisor === 'sistema' ? '#856404' : 'white'),
-                  border: msg.emisor === 'sistema' ? '1px solid #ffeeba' : 'none',
-                  padding: '10px 14px', borderRadius: '8px', maxWidth: '80%', fontSize: '0.85rem'
-                }}>
-                  <div style={{ fontSize: '0.65rem', opacity: 0.8, marginBottom: '4px', textTransform: 'uppercase' }}>
-                    {msg.emisor === 'bot' ? 'Agente PQR' : (msg.emisor === 'asesor' ? 'Asesor' : (msg.emisor === 'sistema' ? 'Sistema' : 'Usuario'))}
-                  </div>
-                  <div>{msg.contenido}</div>
+            <div className="au-chat">
+              {transcripcion === null && <p className="au-cargando">Cargando transcripción...</p>}
+              {transcripcion && transcripcion.length === 0 && <p className="au-cargando">Sin mensajes.</p>}
+              {(transcripcion || []).map((m, i) => (
+                <div key={i} className={`au-msg ${m.emisor}`}>
+                  <div className="au-msg-quien">{etiquetaEmisor(m.emisor)}</div>
+                  <div className="au-msg-texto">{m.contenido}</div>
                 </div>
               ))}
-              {transcripcion.length === 0 && <p style={{ textAlign: 'center', color: '#888' }}>Cargando transcripción...</p>}
             </div>
           </div>
         </div>
       )}
 
+      {/* ---------- Modal: detalle de una respuesta del agente ---------- */}
+      {detalle && (
+        <div className="modal-overlay au-overlay" onClick={() => setDetalle(null)}>
+          <div className="modal-content au-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="au-modal-cab">
+              <h3>Detalle de la respuesta</h3>
+              <button type="button" onClick={() => setDetalle(null)} aria-label="Cerrar">✕</button>
+            </div>
+            <div className="au-detalle">
+              <div className="au-metricas">
+                <div><span>Decisión</span>{chip(clasePorDecision(detalle.decision), ETIQUETA_DECISION[detalle.decision] || detalle.decision)}</div>
+                <div><span>Similitud</span><strong>{fmtNum(detalle.confianza_pct, '%')}</strong></div>
+                <div><span>Umbral</span><strong>{fmtNum(detalle.umbral_pct, '%')}</strong></div>
+                <div><span>Margen</span><strong>{fmtNum(detalle.margen_pct)}</strong></div>
+                <div><span>Tiempo</span><strong>{fmtNum(detalle.segundos_respuesta, ' s')}</strong></div>
+              </div>
+              <div className="au-bloque">
+                <h4>Pregunta</h4>
+                <p>{detalle.pregunta}</p>
+                <small>{detalle.usuario} · {detalle.perfil} · {detalle.sede} · {detalle.fecha}</small>
+              </div>
+              <div className="au-bloque">
+                <h4>Respuesta del agente</h4>
+                <p>{detalle.respuesta}</p>
+                {detalle.decision === 'bloqueada_umbral' && (
+                  <small>Esta respuesta fue descartada: el usuario vio un mensaje ofreciendo hablar con un asesor.</small>
+                )}
+              </div>
+              {detalle.fuente && (
+                <div className="au-bloque">
+                  <h4>Fuente utilizada</h4>
+                  <a href={detalle.fuente} target="_blank" rel="noopener noreferrer">{detalle.fuente}</a>
+                </div>
+              )}
+              <small>Conversación: {detalle.id_conversacion} (turno {detalle.turno})</small>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

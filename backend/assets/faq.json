@@ -1,0 +1,52 @@
+{
+  "preguntas": [
+    {
+      "pregunta": "¿Cómo radico una petición, queja, reclamo o sugerencia?",
+      "respuesta": "Puedes radicar tu petición, queja, reclamo, sugerencia o felicitación (PQRSyF) por estos canales:\n\n• Formulario en línea en www.ucundinamarca.edu.co (enlace de peticiones, quejas y reclamos), disponible las 24 horas, todos los días del año.\n• Correo electrónico: quejasyreclamos@ucundinamarca.edu.co\n• Línea gratuita 01 8000 180 414, de lunes a viernes (días hábiles), de 8:00 a.m. a 12:00 m. y de 2:00 p.m. a 6:00 p.m.\n• Por escrito, en la oficina de correspondencia de la sede Fusagasugá, de lunes a viernes (días hábiles), de 8:00 a.m. a 12:00 m. y de 2:00 p.m. a 6:00 p.m.\n\nLos requerimientos anónimos o irrespetuosos no son tenidos en cuenta.\n\nMás información: https://www.ucundinamarca.edu.co/atencion-al-ciudadano",
+      "activa": true,
+      "id": "ejemplo01"
+    },
+    {
+      "pregunta": "¿Cuánto tarda la respuesta a mi petición?",
+      "respuesta": "Los plazos del Sistema de Atención al Ciudadano son:\n\n• Peticiones de información y consulta: 10 días hábiles.\n• Las demás peticiones: se resuelven internamente en un máximo de 15 días hábiles.\n\nEstos plazos se aplican sin perjuicio de los términos de contestación establecidos en el Código de Procedimiento Administrativo y de lo Contencioso Administrativo.\n\nMás información: https://www.ucundinamarca.edu.co/atencion-al-ciudadano",
+      "activa": true,
+      "id": "ejemplo02"
+    },
+    {
+      "pregunta": "¿Cómo me registro para presentar una PQRSyF?",
+      "respuesta": "Depende de tu relación con la universidad:\n\n• Si no tienes ningún vínculo con la universidad: entra a la página de Atención al Ciudadano, abre el enlace para ingresar una solicitud y realiza el registro en la plataforma. Cuando ya estés registrado, ingresa con tu usuario y contraseña y diligencia el formulario.\n• Si tienes vínculo con la universidad: ingresa a la plataforma institucional, al Sistema de Atención e Información al Ciudadano (SAIC), y describe claramente tu petición en el formulario.\n\nAtención al Ciudadano: https://www.ucundinamarca.edu.co/atencion-al-ciudadano",
+      "activa": true,
+      "id": "ejemplo03"
+    },
+    {
+      "pregunta": "¿Dónde consulto el calendario académico?",
+      "respuesta": "El calendario académico con las fechas clave está publicado en: https://www.ucundinamarca.edu.co/calendarioacademico\n\nEl calendario vigente del periodo 2026-2 (versión 19) está en PDF: https://www.ucundinamarca.edu.co/wp-content/uploads/admisiones/2026/CALENDARIO-ACADEMICO-2026-V19-2.pdf\n\nLas fechas de la inscripción en línea también se establecen en el calendario académico, según la vigencia.",
+      "activa": true,
+      "id": "ejemplo04"
+    },
+    {
+      "pregunta": "¿Qué requisitos necesito para la matrícula de primer semestre?",
+      "respuesta": "Los requisitos para sentar la matrícula de primer semestre son:\n\n• Afiliación vigente a una EPS (régimen contributivo o subsidiado).\n• Certificado médico expedido por un médico general.\n• Resultados del Examen de Estado (Pruebas Saber ICFES).\n• Acta de grado de bachiller.\n• Diploma de bachiller.\n• Registro civil.\n• Documento de identidad.\n• Libreta militar, si ya la has obtenido.\n\nEscanea cada documento y guárdalo en formato PDF de manera individual. Luego cárgalos en la plataforma institucional siguiendo el instructivo publicado en la página de la universidad: https://www.ucundinamarca.edu.co/preguntas-frecuentes",
+      "activa": true,
+      "id": "ejemplo05"
+    },
+    {
+      "pregunta": "¿Cómo cancelo mi registro académico o semestre?",
+      "respuesta": "Puedes cancelar el registro académico dentro de las cuatro (4) primeras semanas del periodo académico.\n\nEl trámite se hace desde la plataforma institucional (Academusoft): ingresa al Sistema Institucional de Solicitudes (SIS), luego al icono \"Gestión Formación y Aprendizaje / Estudiante\" y realiza la solicitud.\n\nMás información: https://www.ucundinamarca.edu.co/preguntas-frecuentes",
+      "activa": true,
+      "id": "ejemplo06"
+    },
+    {
+      "pregunta": "¿Cómo solicito el reingreso o aplazo el semestre?",
+      "respuesta": "Si cancelaste un semestre o no renovaste tu matrícula, puedes solicitar el reingreso dentro de los plazos previstos en el calendario académico.\n\nNo tienes que anexar documentos: el trámite se hace desde la plataforma institucional (Academusoft), en el Sistema Institucional de Solicitudes (SIS), icono \"Gestión Formación y Aprendizaje / Estudiante\", realizando la solicitud.\n\nImportante: si aplazas el semestre hasta por tres (3) años, de manera continua o discontinua, se produce el retiro definitivo del programa académico que cursas.\n\nMás información: https://www.ucundinamarca.edu.co/preguntas-frecuentes",
+      "activa": true,
+      "id": "ejemplo07"
+    },
+    {
+      "pregunta": "¿Cuáles son las sedes, seccionales y extensiones de la universidad?",
+      "respuesta": "La Universidad de Cundinamarca tiene presencia en varios municipios:\n\n• Sede Fusagasugá\n• Seccional Girardot\n• Seccional Ubaté\n• Extensión Soacha\n• Extensión Facatativá\n• Extensión Chía\n• Zipaquirá\n\nConoce cada una, su información y su oferta académica en: https://www.ucundinamarca.edu.co/sedes",
+      "activa": true,
+      "id": "ejemplo08"
+    }
+  ]
+}

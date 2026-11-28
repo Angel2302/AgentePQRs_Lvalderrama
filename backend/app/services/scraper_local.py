@@ -912,6 +912,7 @@ async def rastrear_dominio(url_base: str, limite_paginas: int = 50, job_id: str 
 MARCA_FRAGMENTO = "<<<FRAGMENTO>>>"
 MAX_CHARS_FRAGMENTO = 1400      # ~350 tokens: cabe de sobra en los 1000 de Dify
 MIN_CHARS_FRAGMENTO = 450       # por debajo, se une con lo siguiente
+UMBRAL_PLANTILLA_PAGINAS = 25   # una frase corta solo es plantilla si se repite en >= 25 páginas
 UMBRAL_REPETIDO_CORTO = 3       # párrafo corto repetido en >= N páginas = relleno de plantilla
 PATRON_ARTICULO = re.compile(r"^(ART[ÍI]CULO|Art[íi]culo|CAP[ÍI]TULO|Cap[íi]tulo|T[ÍI]TULO)\s+[\dIVXLC]+", re.U)
 
@@ -1121,7 +1122,7 @@ def _quitar_repetidos(registros):
             if _es_encabezado(bs)[0]:
                 nuevos.append(bs); continue
             clave, n = _norm(bs), len(paginas_por_bloque[_norm(bs)])
-            if len(bs) < 160 and n >= UMBRAL_REPETIDO_CORTO:
+            if len(bs) < 160 and (n >= UMBRAL_PLANTILLA_PAGINAS or (n >= UMBRAL_REPETIDO_CORTO and len(bs) < 40)):
                 quitados["relleno"] += 1; continue
             if len(bs) >= 160 and n >= 2:
                 if clave in ya_vistos:

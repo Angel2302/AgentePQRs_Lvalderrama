@@ -8,6 +8,7 @@ import os
 import logging
 import json
 import re
+import unicodedata
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy import update
@@ -17,16 +18,27 @@ from app.models.models import Sesion, Mensaje
 
 logger = logging.getLogger(__name__)
 
+UMBRAL_POR_DEFECTO = 20.0   # solo se usa si el dashboard nunca ha guardado un valor
+
 def obtener_umbral_dinamico() -> float:
+    """Única fuente del umbral: la configuración que se edita en el dashboard."""
     try:
         with open("assets/configuracion.json", "r", encoding="utf-8") as f:
             data = json.load(f)
-            if "umbral_rag" in data:
-                return float(data["umbral_rag"])
-    except:
+        if data.get("umbral_rag") is not None:
+            return float(data["umbral_rag"])
+    except Exception:
         pass
-    return float(os.getenv("SIMILARITY_THRESHOLD", "35.0"))
+    return UMBRAL_POR_DEFECTO
 
+def debug_rag_activo() -> bool:
+    """Muestra la etiqueta técnica (similitud/umbral) en el chat. Apagada por defecto."""
+    try:
+        with open("assets/configuracion.json", "r", encoding="utf-8") as f:
+            return bool(json.load(f).get("debug_rag", False))
+    except Exception:
+        return False
+    
 def traducir_distancia_a_confianza(similitud_cruda: float) -> float:
     """
     Convierte la distancia vectorial bruta (0.0 a 1.0) en un porcentaje humano (0% a 100%).
@@ -39,23 +51,28 @@ def traducir_distancia_a_confianza(similitud_cruda: float) -> float:
     
     return round(confianza, 1)
 
+_PATRONES_HUMANO = [
+    # verbo de contacto ... asesor / humano / persona / agente / funcionario / alguien
+    r"\b(hablar|hable|comunicar|comunicarme|comunicame|contactar|contacto|pasar|pasame|pasarme|conectar|conectame|transferir|transfiereme)\b.{0,25}\b(asesor|asesora|humano|persona|agente|funcionario|operador|alguien|encargado)\b",
+    r"\b(quiero|necesito|requiero|prefiero|dame|deseo|quisiera)\b.{0,20}\b(un|una|el)?\s*(asesor|asesora|humano|persona real|persona|agente|funcionario)\b",
+    r"\b(atencion|atender)\b.{0,15}\b(humana|personalizada|por una persona)\b",
+    r"\bpersona\s+real\b",
+    r"^\s*(asesor|humano|agente|persona)\s*[.!?]*\s*$",
+]
+
+
+def _normalizar_texto(texto: str) -> str:
+    t = unicodedata.normalize("NFD", texto.lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+
 def intencion_solicitar_humano(texto_usuario: str) -> bool:
-    """
-    Verifica si el usuario está pidiendo explícitamente comunicarse con un humano.
-    """
-    patrones = [
-        r"hablar\s+con\s+humano",
-        r"hablar\s+con\s+asesor",
-        r"comunicar\s+con\s+alguien",
-        r"pasar\s+con\s+asesor",
-        r"necesito\s+un\s+humano",
-        r"hablar\s+con\s+persona"
-    ]
-    texto_limpio = texto_usuario.lower()
-    for patron in patrones:
-        if re.search(patron, texto_limpio):
-            return True
-    return False
+    """True si el usuario pide explícitamente hablar con una persona (ignora tildes y mayúsculas)."""
+    if not texto_usuario:
+        return False
+    t = _normalizar_texto(texto_usuario)
+    return any(re.search(p, t) for p in _PATRONES_HUMANO)
+
 
 async def evaluar_y_enrutar_respuesta(db: AsyncSession, sesion_id: UUID, respuesta_dify: dict = None, peticion_usuario: str = None) -> dict:
     
@@ -93,7 +110,10 @@ async def evaluar_y_enrutar_respuesta(db: AsyncSession, sesion_id: UUID, respues
     confianza_humana = traducir_distancia_a_confianza(similitud)
     str_similitud = f"{float(similitud):.3f}" if similitud is not None else "0.000"
     
-    etiqueta_visual = f"*[DISTANCIA VECTORIAL: {str_similitud} | CONFIANZA: {confianza_humana}% | UMBRAL: {umbral_actual}%]*\n\n"
+    etiqueta_visual = (
+        f"*[DISTANCIA VECTORIAL: {str_similitud} | CONFIANZA: {confianza_humana}% | UMBRAL: {umbral_actual}%]*\n\n"
+        if debug_rag_activo() else ""
+    )
 
     # 2. Fallo catastrófico reportado internamente por Dify (Timeout o Error 500)
     if estado_dify == "error":
@@ -122,7 +142,9 @@ async def evaluar_y_enrutar_respuesta(db: AsyncSession, sesion_id: UUID, respues
             emisor="bot",
             contenido="Lo siento, no poseo información institucional verificada sobre esta consulta. ¿Deseas hablar con un asesor o prefieres reformular tu pregunta?",
             similitud_rag=similitud,
-            url_fuente=url_fuente
+            url_fuente=url_fuente,
+            umbral_aplicado=umbral_actual,
+            decision="sin_informacion"
         )
         db.add(mensaje_auditoria)
         await db.commit()
@@ -132,8 +154,8 @@ async def evaluar_y_enrutar_respuesta(db: AsyncSession, sesion_id: UUID, respues
             "estado_actual": "atencion_bot",
             "mensaje_publico": etiqueta_visual + "Lo siento, no poseo información institucional verificada sobre esta consulta en mi base actual.\n\n¿Qué deseas hacer?",
             "opciones": [
-                {"label": "👤 Hablar con un asesor humano", "value": "/escalar_humano"},
-                {"label": "🔄 Reformular mi pregunta", "value": "/continuar"}
+                {"label": " Hablar con un asesor humano", "value": "/escalar_humano"},
+                {"label": " Reformular mi pregunta", "value": "/continuar"}
             ]
         }
     
@@ -147,7 +169,10 @@ async def evaluar_y_enrutar_respuesta(db: AsyncSession, sesion_id: UUID, respues
             emisor="sistema",
             contenido=mensaje_rechazo,
             similitud_rag=similitud,
-            url_fuente=url_fuente
+            url_fuente=url_fuente,
+            umbral_aplicado=umbral_actual,
+            decision="bloqueada_umbral"
+
         )
         db.add(mensaje_auditoria)
         await db.commit()
@@ -173,7 +198,10 @@ async def evaluar_y_enrutar_respuesta(db: AsyncSession, sesion_id: UUID, respues
         emisor="bot",
         contenido=texto_limpio_bd,  
         similitud_rag=similitud,
-        url_fuente=url_fuente
+        url_fuente=url_fuente,
+        umbral_aplicado=umbral_actual,
+        decision="cortesia" if es_cortesia else "respondida"
+
     )
     db.add(mensaje_valido)
     

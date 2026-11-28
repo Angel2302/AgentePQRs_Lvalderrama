@@ -12,6 +12,7 @@ const ESTADOS = {
   completado: { texto: 'Completada',  color: '#2e7d32' },
   error:      { texto: 'Con errores', color: '#ef4444' },
   cancelado:  { texto: 'Cancelada',   color: '#94a3b8' },
+  deteniendo: { texto: 'Deteniendo…', color: '#f59e0b' },
 };
 
 // Convierte una línea del registro "[fecha hora] [ETIQUETA] mensaje" en partes para mostrarla ordenada
@@ -104,31 +105,45 @@ const AdminConocimiento = () => {
     
   }, []);
 
-  // Seguimiento del trabajo manual
+  // Seguimiento del proceso: se pregunta al servidor cada 4 s qué está pasando.
+  // Así el panel se recupera solo si se recarga la página o si la actualización la lanzó la programación.
+  const estabaEnCurso = useRef(false);
+  const ultimoJob = useRef(null);
   useEffect(() => {
-    let intervalo;
     const verificar = async () => {
       try {
-        const res = await fetch(`${API}/estado/${jobId}`);
+        const res = await fetch(`${API}/estado-actual`);
         if (!res.ok) return;
-        const datos = await res.json();
-        if (datos.estado_trabajo === 'completed') { setEstadoTrabajo('completado'); cargarHistorialArchivos(); }
-        else if (datos.estado_trabajo === 'failed' || datos.estado_trabajo === 'error') setEstadoTrabajo('error');
-        else if (datos.estado_trabajo === 'cancelled') setEstadoTrabajo('cancelado');
-      } catch (error) {
-        setEstadoTrabajo('error');
-      }
+        const { en_curso, job_id, datos } = await res.json();
+        if (en_curso) {
+          estabaEnCurso.current = true;
+          ultimoJob.current = job_id;
+          setJobId(job_id);
+          // Si ya se pidió detener pero el proceso aún termina su tarea, se muestra "Deteniendo…"
+          setEstadoTrabajo(datos && datos.estado_trabajo === 'cancelled' ? 'deteniendo' : 'procesando');
+        } else if (estabaEnCurso.current && ultimoJob.current) {
+          // Acaba de terminar: se consulta cómo terminó
+          estabaEnCurso.current = false;
+          const r2 = await fetch(`${API}/estado/${ultimoJob.current}`);
+          if (r2.ok) {
+            const d = await r2.json();
+            if (d.estado_trabajo === 'completed') { setEstadoTrabajo('completado'); cargarHistorialArchivos(); }
+            else if (d.estado_trabajo === 'cancelled') setEstadoTrabajo('cancelado');
+            else setEstadoTrabajo('error');
+          }
+        }
+      } catch (error) { /* sin conexión: se reintenta en el siguiente ciclo */ }
     };
-    if (jobId && estadoTrabajo === 'procesando') intervalo = setInterval(verificar, 5000);
+    verificar();
+    const intervalo = setInterval(verificar, 4000);
     return () => clearInterval(intervalo);
-  }, [jobId, estadoTrabajo]);
+  }, []);
 
   // ---------------- Acciones ----------------
   const iniciarScraping = async (e) => {
     e.preventDefault();
     setEstadoTrabajo('procesando');
     setJobId(null);
-    setLogs([]);                       // cada actualización empieza con el registro limpio
     try {
       const res = await fetch(`${API}/iniciar`, {
         method: 'POST',
@@ -139,7 +154,8 @@ const AdminConocimiento = () => {
         }),
       });
       const datos = await res.json();
-      if (res.ok) setJobId(datos.job_id);
+      if (res.ok) { estabaEnCurso.current = true; ultimoJob.current = datos.job_id; setJobId(datos.job_id); }
+      else if (res.status === 409) { mostrarAviso('error', 'Ya hay una actualización en curso. Espera a que termine o deténla.'); }
       else { setEstadoTrabajo('error'); mostrarAviso('error', 'No se pudo iniciar la actualización.'); }
     } catch (error) {
       setEstadoTrabajo('error');
@@ -149,9 +165,10 @@ const AdminConocimiento = () => {
 
   const abortarScraping = async () => {
     if (!jobId) return;
+    if (!window.confirm('¿Detener la actualización en curso? Se descartará lo leído hasta ahora.')) return;
     try {
       await fetch(`${API}/cancelar/${jobId}`, { method: 'DELETE' });
-      setEstadoTrabajo('cancelado');
+      setEstadoTrabajo('deteniendo');   // el servidor confirma cuando el proceso realmente terminó
     } catch (error) {
       console.error(error);
     }
@@ -202,7 +219,7 @@ const AdminConocimiento = () => {
   const abrirModalHistorial = () => { setModalAbierto(true); cargarHistorialArchivos(); };
 
   // ---------------- Datos para el resumen ----------------
-  const enCurso = estadoTrabajo === 'procesando';
+  const enCurso = estadoTrabajo === 'procesando' || estadoTrabajo === 'deteniendo';
   const estadoVisible = ESTADOS[estadoTrabajo] || ESTADOS.inactivo;
   const ultima = historialArchivos.find((a) => (a.tipo || '').includes('Optimizado'));
 
@@ -271,13 +288,13 @@ const AdminConocimiento = () => {
                       <input id="gc-limite" type="number" min="1" max="5000" value={limitePaginas} onChange={(e) => setLimitePaginas(e.target.value)} required disabled={enCurso} />
                     </div>
                   )}
-                  <button type="submit" className="gc-btn gc-btn--block" disabled={enCurso}>
-                    {enCurso ? 'Actualizando…' : 'Iniciar actualización'}
-                  </button>
-                  {enCurso && (
-                    <button type="button" className="gc-btn gc-btn--peligro gc-btn--block" style={{ marginTop: '0.6rem' }} onClick={abortarScraping}>
-                      Detener actualización
+                  {enCurso ? (
+                    <button type="button" className="gc-btn gc-btn--detener gc-btn--block"
+                            onClick={abortarScraping} disabled={estadoTrabajo === 'deteniendo'}>
+                      {estadoTrabajo === 'deteniendo' ? 'Deteniendo…' : 'Detener actualización'}
                     </button>
+                  ) : (
+                    <button type="submit" className="gc-btn gc-btn--block">Iniciar actualización</button>
                   )}
                 </form>
                 <p className="gc-nota">Los documentos adicionales no se modifican durante la actualización.</p>

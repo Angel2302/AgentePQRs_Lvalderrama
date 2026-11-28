@@ -7,7 +7,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 # Importación de los Controladores (Routers)
-from app.api.endpoints import chat, asesores, admin_scraping, configuracion, admin_documentos
+from app.api.endpoints import (
+    chat,
+    asesores,
+    admin_scraping,
+    configuracion,
+    admin_documentos,
+    faq,
+    auditoria,
+)
+
 # Inicialización de la aplicación con metadatos para la documentación automática (Swagger)
 app = FastAPI(
     title="API Orquestador PQR UdeC",
@@ -29,24 +38,26 @@ app.add_middleware(
 # ------------------------------------------------------------------------------
 # Registro de Rutas REST
 # ------------------------------------------------------------------------------
-# Acoplamos el router de chat que creamos en el paso anterior.
-# Todas las rutas dentro de chat.py ahora estarán prefijadas con /api/v1/chat
-
-app.include_router(admin_documentos.router, prefix="/api/v1/admin", tags=["Documentos Adicionales"])
-app.include_router(chat.router, prefix="/api/v1/chat", tags=["Interacción Estudiantes"])
+# Chat del usuario (REST + WebSocket): /api/v1/chat/...
+app.include_router(chat.router, prefix="/api/v1/chat", tags=["Interacción Usuarios"])
 
 # Rutas del Panel Administrativo para Gestión de Asesores
 app.include_router(asesores.router, prefix="/api/v1/admin", tags=["Dashboard Asesores"])
 
-# Rutas del Panel Administrativo para Gestión de Conocimiento (Scraping)
-# CORRECCIÓN APLICADA: Se ajusta el prefix a "/api/v1/admin" para que al unirse con 
-# el prefix interno "/conocimiento" de admin_scraping.py resulte exactamente en "/api/v1/admin/conocimiento/iniciar"
+# Gestión de Conocimiento (Scraping): /api/v1/admin/conocimiento/iniciar ...
 app.include_router(admin_scraping.router, prefix="/api/v1/admin", tags=["Administración de Conocimiento"])
 
+# Documentos adicionales (PDF/Word): /api/v1/admin/conocimiento/documentos ...
+app.include_router(admin_documentos.router, prefix="/api/v1/admin", tags=["Documentos Adicionales"])
 
-
-# Rutas del Panel Administrativo para Configuración Global (Políticas PDF)
+# Configuración Global (Políticas y umbral)
 app.include_router(configuracion.router, prefix="/api/v1/admin/configuracion", tags=["Configuración"])
+
+# Preguntas frecuentes: público (widget) y administración (dashboard)
+app.include_router(faq.router_publico, prefix="/api/v1/faq", tags=["FAQ Público"])
+app.include_router(faq.router_admin, prefix="/api/v1/admin/faq", tags=["FAQ Administración"])
+
+app.include_router(auditoria.router, prefix="/api/v1/admin")
 # ------------------------------------------------------------------------------
 # Endpoints Base de Monitoreo (Healthchecks)
 # ------------------------------------------------------------------------------

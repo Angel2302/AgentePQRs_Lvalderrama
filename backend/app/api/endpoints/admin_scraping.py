@@ -18,6 +18,16 @@ logger = logging.getLogger(__name__)
 
 trabajos_activos = {}
 
+
+def trabajo_en_curso():
+    """Devuelve (job_id, datos) del trabajo que sigue EJECUTÁNDOSE ahora, o (None, None).
+    Cuenta como "en curso" hasta que la tarea de fondo termina de verdad (aunque ya se haya
+    pedido cancelar), para que nadie pueda lanzar otra extracción encima."""
+    for jid, datos in trabajos_activos.items():
+        if datos.get("ejecutando"):
+            return jid, datos
+    return None, None
+
 DIR_DESCARGAS = "datos_listos_dify"
 os.makedirs(DIR_DESCARGAS, exist_ok=True)
 
@@ -103,11 +113,20 @@ async def ejecutar_scraping_segundo_plano(job_id: str, url: str, limite: int):
         agregar_log_global(f"[ERROR CRÍTICO] Fallo general: {str(e)}")
         trabajos_activos[job_id]["estado_trabajo"] = "error"
         trabajos_activos[job_id]["mensaje"] = str(e)
+    finally:
+        # Pase lo que pase (éxito, error o cancelación) el trabajo deja de estar "en curso".
+        trabajos_activos[job_id]["ejecutando"] = False
 
 @router.post("/iniciar")
 async def iniciar_extraccion(request: ScrapingRequest, background_tasks: BackgroundTasks):
+    # Una sola extracción a la vez (también protege contra el disparo automático del cron).
+    jid_activo, _ = trabajo_en_curso()
+    if jid_activo:
+        raise HTTPException(status_code=409, detail="Ya hay una actualización en curso. Detenla o espera a que termine.")
+    _historial_logs.clear()          # cada actualización empieza con el registro limpio
     job_id = str(uuid.uuid4())
     trabajos_activos[job_id] = {
+        "ejecutando": True,
         "estado_trabajo": "procesando",
         "total_paginas": 0,
         "mensaje": "Iniciando rastreo de dominio...",
@@ -116,6 +135,14 @@ async def iniciar_extraccion(request: ScrapingRequest, background_tasks: Backgro
     }
     background_tasks.add_task(ejecutar_scraping_segundo_plano, job_id, request.url_objetivo, request.limite_paginas)
     return {"status": "success", "job_id": job_id, "mensaje": "Tarea iniciada."}
+
+@router.get("/estado-actual")
+async def estado_actual():
+    """El panel lo consulta al abrirse y cada pocos segundos: así recupera el proceso en curso
+    aunque se recargue la página o lo haya lanzado la programación automática."""
+    jid, datos = trabajo_en_curso()
+    return {"en_curso": jid is not None, "job_id": jid, "datos": datos}
+
 
 @router.get("/estado/{job_id}")
 async def consultar_estado(job_id: str):
@@ -161,22 +188,68 @@ async def listar_archivos_conocimiento():
 
 # ------------------------------------------------------------------------------
 # Módulo de Programación Automática (CRON)
+# La programación se guarda en assets/cron.json: sobrevive a reinicios del contenedor.
 # ------------------------------------------------------------------------------
+import json
 import asyncio
 from typing import Optional
 import httpx
 
-_cron_config = {
+CRON_PATH = os.path.join("assets", "cron.json")
+os.makedirs("assets", exist_ok=True)
+
+_CRON_VACIO = {
     "programado": False,
     "frecuencia": None, "hora": None, "dia_semana": None,
     "fecha_inicio": None, "fecha_fin": None,
     "url_objetivo": None, "limite_paginas": None,
     "siguiente_ejecucion": None, "detalles": ""
 }
+_cron_config = dict(_CRON_VACIO)
 _cron_task: Optional[asyncio.Task] = None
 
 DIAS_MAP = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 DIAS_NOMBRE = {"mon": "Lunes", "tue": "Martes", "wed": "Miércoles", "thu": "Jueves", "fri": "Viernes", "sat": "Sábado", "sun": "Domingo"}
+
+
+def _guardar_cron():
+    """Escritura atómica: si el proceso se corta, el archivo anterior queda intacto."""
+    try:
+        tmp = CRON_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_cron_config, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, CRON_PATH)
+    except Exception as e:
+        logger.error(f"[CRON] No se pudo guardar la programación en disco: {e}")
+
+
+def _cargar_cron() -> bool:
+    """Restaura la programación guardada. Devuelve True si hay una activa."""
+    try:
+        with open(CRON_PATH, "r", encoding="utf-8") as f:
+            datos = json.load(f)
+    except FileNotFoundError:
+        return False
+    except Exception as e:
+        logger.error(f"[CRON] Archivo de programación ilegible, se ignora: {e}")
+        return False
+    if not datos.get("programado"):
+        return False
+    for clave in _CRON_VACIO:          # solo claves conocidas
+        if clave in datos:
+            _cron_config[clave] = datos[clave]
+    return True
+
+
+@router.on_event("startup")
+async def _reactivar_cron_al_arrancar():
+    global _cron_task
+    if _cron_task and not _cron_task.done():
+        return   # idempotente: evita crear dos hilos si el arranque se dispara dos veces
+    if _cargar_cron():
+        agregar_log_global(f"[CRON] Programación restaurada tras el arranque: {_cron_config['detalles']}")
+        _cron_task = asyncio.create_task(_bucle_cron_nativo())
+
 
 class ProgramacionRequest(BaseModel):
     url_objetivo: str
@@ -213,6 +286,7 @@ async def _bucle_cron_nativo():
             if ahora > limite_fin:
                 agregar_log_global("[CRON] Fecha de finalización alcanzada. Tarea desactivada.")
                 _cron_config["programado"] = False
+                _guardar_cron()
                 break
         proxima = _calcular_proxima_ejecucion(
             _cron_config["frecuencia"], _cron_config["hora"], _cron_config["dia_semana"], _cron_config["fecha_inicio"]
@@ -232,7 +306,9 @@ async def _bucle_cron_nativo():
                     "url_objetivo": _cron_config["url_objetivo"],
                     "limite_paginas": _cron_config["limite_paginas"]
                 }
-                await client.post("http://localhost:8000/api/v1/admin/conocimiento/iniciar", json=payload, timeout=10.0)
+                resp = await client.post("http://localhost:8000/api/v1/admin/conocimiento/iniciar", json=payload, timeout=10.0)
+                if resp.status_code == 409:
+                    agregar_log_global("[CRON] Omitido: ya había una actualización en curso.")
             
             await asyncio.sleep(65)
         except asyncio.CancelledError:
@@ -260,6 +336,7 @@ async def programar_extraccion(config: ProgramacionRequest):
         "siguiente_ejecucion": proxima.strftime("%Y-%m-%d %H:%M:%S"),
         "detalles": detalle_texto
     })
+    _guardar_cron()
     _cron_task = asyncio.create_task(_bucle_cron_nativo())
     return {"estado": "exito", "mensaje": f"Automatización programada ({detalle_texto})."}
 
@@ -274,6 +351,7 @@ async def obtener_programacion():
 async def eliminar_programacion():
     global _cron_task
     _cron_config["programado"] = False
+    _guardar_cron()
     if _cron_task and not _cron_task.done():
         _cron_task.cancel()
     return {"estado": "exito", "mensaje": "Automatización desactivada."}

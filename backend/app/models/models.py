@@ -61,6 +61,9 @@ class Mensaje(Base):
     contenido = Column(Text, nullable=False)
     similitud_rag = Column(Numeric(4, 3), nullable=True)
     url_fuente = Column(String(500), nullable=True)
+    umbral_aplicado = Column(Numeric(5, 1), nullable=True)
+    decision = Column(String(30), nullable=True)
+    umbral_aplicado = Column(Numeric(5, 1), nullable=True)
     creado_en = Column(DateTime(timezone=True), default=datetime.utcnow)
 
     # Relación bidireccional

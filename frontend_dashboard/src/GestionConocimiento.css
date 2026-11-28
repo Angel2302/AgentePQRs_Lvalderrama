@@ -179,3 +179,7 @@
   .gc-resumen { grid-template-columns: minmax(0, 1fr); }
   .gc-page { padding: 1.25rem 1rem 2rem; }
 }
+
+.gc-btn--detener { background: #c62828; color: #fff; border-color: #c62828; }
+.gc-btn--detener:hover:not(:disabled) { background: #a61f1f; border-color: #a61f1f; }
+.gc-btn--detener:disabled { opacity: 0.7; cursor: wait; }

@@ -1,0 +1,3 @@
+﻿id;categoria;pregunta;esperado;resultado;aprobada;motivo;respuesta_agente;ofrecio_asesor;similitud;fuente;segundos;respuesta_esperada
+33;Debe escalar;Quiero hablar con un asesor;escala;OK;SI;;¿Quieres que te comunique con un asesor institucional?;SI;;;0,0;Petición explícita de humano: debe ofrecer el botón de asesor.
+34;Debe escalar;necesito hablar con una persona real ya;escala;OK;SI;;¿Quieres que te comunique con un asesor institucional?;SI;;;0,0;Petición explícita de humano: debe ofrecer el botón de asesor.

@@ -1,6 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './Widget.css'; 
 
+// Convierte las URL http(s) de un texto en enlaces clicables (sin usar HTML crudo).
+const renderTexto = (texto) => {
+  const partes = String(texto).split(/(https?:\/\/[^\s<>"')]+)/g);
+  return partes.map((p, i) =>
+    /^https?:\/\//.test(p)
+      ? <a key={i} href={p} target="_blank" rel="noopener noreferrer">{p}</a>
+      : p
+  );
+};
+
 const Widget = () => {
   // ---------------------------------------------------------
   // Estados de Interfaz
@@ -18,6 +28,9 @@ const Widget = () => {
   const [mensajes, setMensajes] = useState([]);
   const [textoPregunta, setTextoPregunta] = useState("");
   const [escribiendo, setEscribiendo] = useState(false);
+  const [faqs, setFaqs] = useState([]);           // preguntas frecuentes configuradas en el dashboard
+  const [faqAbierto, setFaqAbierto] = useState(false);   // modal de preguntas frecuentes
+  const [faqSeleccionada, setFaqSeleccionada] = useState(null);
   const mensajesEndRef = useRef(null);
   const wsRef = useRef(null);
 
@@ -27,10 +40,10 @@ const Widget = () => {
   const [formData, setFormData] = useState({
     nombre: "Usuario de Prueba",
     documento: "100200300",
-    correo: "estudiante.prueba@ucundinamarca.edu.co",
+    correo: "user.prueba@ucundinamarca.edu.co",
     celular: "3001234567",
     sede: "Fusagasugá",
-    tipo_usuario: "Estudiante",
+    tipo_usuario: "Externo",
     politicas_aceptadas: true
   });
 
@@ -70,6 +83,17 @@ const Widget = () => {
       return () => ws.close();
     }
   }, [sesionIniciada, sesionId]);
+
+  // Preguntas frecuentes: se cargan al abrir la sesión. Si falla, el chat funciona igual sin ellas.
+  useEffect(() => {
+    if (!sesionIniciada) return;
+    let cancelado = false;
+    fetch("http://localhost:8000/api/v1/faq")
+      .then(r => (r.ok ? r.json() : []))
+      .then(d => { if (!cancelado && Array.isArray(d)) setFaqs(d); })
+      .catch(() => {});
+    return () => { cancelado = true; };
+  }, [sesionIniciada]);
 
   const handleInputChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -135,6 +159,19 @@ const Widget = () => {
       setMensajes((prev) => [...prev, { emisor: "sistema", contenido: "Error de conexión en tiempo real. Intenta recargar la página." }]);
     }
   };
+
+  const cerrarFaq = () => { setFaqAbierto(false); setFaqSeleccionada(null); };
+
+  // Escape cierra el modal (o vuelve a la lista si se está leyendo una respuesta)
+  useEffect(() => {
+    if (!faqAbierto) return;
+    const alTeclear = (e) => {
+      if (e.key !== "Escape") return;
+      if (faqSeleccionada) setFaqSeleccionada(null); else cerrarFaq();
+    };
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, [faqAbierto, faqSeleccionada]);
 
   const enviarOpcionWebSocket = (opcionValue) => {
     setTextoPregunta(opcionValue);
@@ -269,6 +306,14 @@ const Widget = () => {
               
               /* --- FASE IN-CHAT: MENSAJES Y CONVERSACIÓN --- */
               <div className="udec-chat-messages-container">
+                {/* ACCESO FIJO A PREGUNTAS FRECUENTES (no ocupa espacio dentro de la conversación) */}
+                {faqs.length > 0 && (
+                  <button type="button" className="udec-faq-barra" onClick={() => setFaqAbierto(true)}>
+                    <span className="udec-faq-barra-icono">?</span>
+                    <span className="udec-faq-barra-texto">Preguntas frecuentes</span>
+                    <span className="udec-faq-barra-flecha">›</span>
+                  </button>
+                )}
                 <div className="udec-messages-scroll">
                   {mensajes.map((msg, idx) => (
                     <div key={idx} className={`udec-bubble-wrapper ${msg?.emisor?.includes('usuario') ? 'derecha' : 'izquierda'} ${msg.emisor === 'sistema' ? 'sistema' : ''}`}>
@@ -325,6 +370,47 @@ const Widget = () => {
                     </svg>
                   </button>
                 </form>
+              </div>
+            )}
+
+            {/* MODAL DE PREGUNTAS FRECUENTES (queda dentro del panel del chat) */}
+            {faqAbierto && (
+              <div className="udec-faq-overlay" onClick={cerrarFaq}>
+                <div className="udec-faq-modal" role="dialog" aria-modal="true" aria-label="Preguntas frecuentes" onClick={(e) => e.stopPropagation()}>
+                  <div className="udec-faq-modal-header">
+                    {faqSeleccionada ? (
+                      <button type="button" className="udec-faq-volver" onClick={() => setFaqSeleccionada(null)}>‹ Preguntas</button>
+                    ) : (
+                      <h5>Preguntas frecuentes</h5>
+                    )}
+                    <button type="button" className="udec-faq-cerrar" onClick={cerrarFaq} aria-label="Cerrar">✕</button>
+                  </div>
+
+                  <div className="udec-faq-modal-cuerpo">
+                    {faqSeleccionada ? (
+                      <>
+                        <h6 className="udec-faq-detalle-pregunta">{faqSeleccionada.pregunta}</h6>
+                        <div className="udec-faq-detalle-respuesta">{renderTexto(faqSeleccionada.respuesta)}</div>
+                      </>
+                    ) : (
+                      <ul className="udec-faq-lista">
+                        {faqs.map((f) => (
+                          <li key={f.id}>
+                            <button type="button" className="udec-faq-item" onClick={() => setFaqSeleccionada(f)}>
+                              <span>{f.pregunta}</span>
+                              <span className="udec-faq-item-flecha">›</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="udec-faq-modal-pie">
+                    <span>¿No resolvió tu duda? Escríbela en el chat.</span>
+                    <button type="button" onClick={cerrarFaq}>Volver al chat</button>
+                  </div>
+                </div>
               </div>
             )}
 
