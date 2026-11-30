@@ -3,10 +3,13 @@
 // ==============================================================================
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
+import { useLocation } from 'react-router-dom';
 import '../Dashboard.css';
+import FueraHorario from '../components/FueraHorario';
+import { API_URL, WS_URL, getToken } from '../auth';
 
-const API_BASE_URL = "http://localhost:8000/api/v1/admin";
-const WS_BASE_URL = "ws://localhost:8000/api/v1/chat";
+const API_BASE_URL = `${API_URL}/api/v1/admin`;
+const WS_BASE_URL = `${WS_URL}/api/v1/chat`;
 
 const AdminBandejaPQR = () => {
   const [sesionesPendientes, setSesionesPendientes] = useState([]);
@@ -22,6 +25,26 @@ const AdminBandejaPQR = () => {
   const [tipologia, setTipologia] = useState("");
   const [notaInterna, setNotaInterna] = useState("");
   
+  // Pestañas del Centro de Atención: chat en vivo o consultas fuera de horario (se responden por correo)
+  const location = useLocation();
+  const [vista, setVista] = useState(() => (new URLSearchParams(window.location.search).get('vista') === 'fuera' ? 'fuera' : 'vivo'));
+  const [conteoFuera, setConteoFuera] = useState(0);
+  useEffect(() => {
+    const v = new URLSearchParams(location.search).get('vista');
+    if (v === 'fuera') setVista('fuera');
+  }, [location.search]);
+  const cargarConteoFuera = useCallback(async () => {
+    try {
+      const r = await axios.get(`${API_BASE_URL}/tickets/conteo`);
+      setConteoFuera(r.data.abiertos);
+    } catch (e) { /* la lista principal sigue funcionando */ }
+  }, []);
+  useEffect(() => {
+    cargarConteoFuera();
+    const t = setInterval(cargarConteoFuera, 10000);
+    return () => clearInterval(t);
+  }, [cargarConteoFuera]);
+
   const wsRef = useRef(null);
   const mensajesEndRef = useRef(null);
 
@@ -35,7 +58,7 @@ const AdminBandejaPQR = () => {
   };
 
   const conectarWebSocket = useCallback((sesionId) => {
-    const ws = new WebSocket(`${WS_BASE_URL}/ws/${sesionId}/asesor`);
+    const ws = new WebSocket(`${WS_BASE_URL}/ws/${sesionId}/asesor?token=${encodeURIComponent(getToken() || '')}`);
     ws.onmessage = (evento) => {
       const data = JSON.parse(evento.data);
       if (data.tipo === "nuevo_mensaje" || data.tipo === "alerta_sistema") {
@@ -120,9 +143,16 @@ const AdminBandejaPQR = () => {
     <div className="dashboard-container">
       {/* Columna Izquierda: Cola de Tickets */}
       <div className="sidebar-conversaciones">
-        <div className="sidebar-header">
-          Centro de Atención ({sesionesPendientes.length})
+        <div className="sidebar-header">Centro de Atención</div>
+        <div style={{ display: 'flex', borderBottom: '1px solid #e0e0e0' }} role="tablist">
+          {[['vivo', 'En vivo', sesionesPendientes.length], ['fuera', 'Fuera de horario', conteoFuera]].map(([v, t, n]) => (
+            <button key={v} role="tab" aria-selected={vista === v} onClick={() => setVista(v)}
+              style={{ flex: 1, border: 0, borderBottom: vista === v ? '3px solid #1b4d3e' : '3px solid transparent', background: vista === v ? '#fff' : '#f4f6f5', padding: '10px 6px', cursor: 'pointer', fontWeight: 600, fontSize: '0.8rem' }}>
+              {t}{n > 0 && <span style={{ marginLeft: 6, background: v === 'fuera' ? '#b3261e' : '#2f7fb5', color: '#fff', borderRadius: 10, padding: '0 7px', fontSize: 11 }}>{n}</span>}
+            </button>
+          ))}
         </div>
+        {vista === 'fuera' ? <FueraHorario onCambio={cargarConteoFuera} /> : (
         <div style={{ overflowY: 'auto', flex: 1 }}>
           {sesionesPendientes.length === 0 ? (
             <div style={{ padding: '20px', textAlign: 'center', color: '#888', fontSize: '0.85rem' }}>
@@ -146,10 +176,15 @@ const AdminBandejaPQR = () => {
             ))
           )}
         </div>
+        )}
       </div>
 
-      {/* Columna Central: Chat en Vivo */}
-      {!sesionActiva ? (
+      {/* Columna Central: Chat en Vivo (en la pestaña Fuera de horario se responde desde la ventana de cada consulta) */}
+      {vista === 'fuera' ? (
+        <div className="pantalla-vacia">
+          Selecciona una consulta de la lista para leerla y responderla por correo.
+        </div>
+      ) : !sesionActiva ? (
         <div className="pantalla-vacia">
           Selecciona una PQR de la barra lateral izquierda para iniciar la atención en tiempo real.
         </div>
@@ -183,6 +218,7 @@ const AdminBandejaPQR = () => {
       )}
 
       {/* Columna Derecha: Detalles y Metadatos */}
+      {vista === 'vivo' && (
       <div className="panel-derecho">
         <h3>Detalles del Ticket</h3>
         {!sesionActiva ? (
@@ -263,6 +299,7 @@ const AdminBandejaPQR = () => {
           </>
         )}
       </div>
+      )}
     </div>
   );
 };

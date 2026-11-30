@@ -9,11 +9,12 @@ from sqlalchemy.future import select
 from sqlalchemy import desc, update
 from typing import List, Dict, Any
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timezone
 from pydantic import BaseModel
 import re
 
 from app.db.session import get_db
+from app.core.seguridad import usuario_actual
 from app.models.models import Sesion, Mensaje, Asesor
 from app.schemas.chat import MensajeResponse
 
@@ -80,7 +81,7 @@ class CierreSesionRequest(BaseModel):
     nota_interna: str
 
 @router.put("/sesiones/{sesion_id}/cerrar", status_code=status.HTTP_200_OK)
-async def cerrar_sesion_pqr(sesion_id: UUID, datos: CierreSesionRequest, db: AsyncSession = Depends(get_db)):
+async def cerrar_sesion_pqr(sesion_id: UUID, datos: CierreSesionRequest, db: AsyncSession = Depends(get_db), usuario=Depends(usuario_actual)):
     """
     Permite a un asesor dar por finalizada la PQR, mutando el estado de la sesión a 'cerrada'.
     Guarda la tipología y nota interna en el historial de la sesión para fines analíticos.
@@ -95,7 +96,13 @@ async def cerrar_sesion_pqr(sesion_id: UUID, datos: CierreSesionRequest, db: Asy
     if sesion.estado == "cerrada":
         raise HTTPException(status_code=400, detail="La sesión ya se encuentra cerrada.")
 
-    stmt_update = update(Sesion).where(Sesion.id == sesion_id).values(estado="cerrada")
+    tip = datos.tipologia.strip().lower()
+    normal = {"peticion": "Peticion", "petición": "Peticion", "queja": "Queja", "reclamo": "Reclamo",
+              "sugerencia": "Sugerencia", "felicitacion": "Felicitacion", "felicitación": "Felicitacion"}
+    stmt_update = update(Sesion).where(Sesion.id == sesion_id).values(
+        estado="cerrada", cerrada_en=datetime.now(timezone.utc), tipologia=normal.get(tip),
+        atendido_por=sesion.atendido_por or usuario.nombre,
+        tomada_en=sesion.tomada_en or (datetime.now(timezone.utc) if sesion.escalada_en else None))
     await db.execute(stmt_update)
     
     # Se añade la tipología directamente al mensaje de sistema con un separador robusto "||"
@@ -108,134 +115,6 @@ async def cerrar_sesion_pqr(sesion_id: UUID, datos: CierreSesionRequest, db: Asy
     await db.commit()
 
     return {"status": "exito", "detalle": f"Sesión {sesion_id} clausurada correctamente."}
-
-# ------------------------------------------------------------------------------
-# 4. Módulo de Estadísticas Directivas (Dashboard KPI y BI)
-# ------------------------------------------------------------------------------
-from sqlalchemy import func, and_
-from typing import Optional
-
-class EstadisticasResponse(BaseModel):
-    sesiones_globales: int
-    total_preguntas: int
-    resueltas_ia: int
-    escaladas_humano: int
-    tasa_contencion: float
-    datos_crudos: List[Dict[str, Any]]
-    distribucion_tipologia_sede: List[Dict[str, Any]]
-
-@router.get("/estadisticas", response_model=EstadisticasResponse, status_code=status.HTTP_200_OK)
-async def obtener_estadisticas_directivas(
-    fecha_inicio: Optional[str] = None, 
-    fecha_fin: Optional[str] = None, 
-    db: AsyncSession = Depends(get_db)
-):
-    """
-    Retorna la sábana de datos crudos y cruces analíticos pre-procesados para el BI Frontend.
-    """
-    filtros_sesion = []
-    filtros_mensaje = [Mensaje.emisor == "usuario"]
-
-    if fecha_inicio and fecha_fin:
-        try:
-            inicio_dt = datetime.strptime(f"{fecha_inicio} 00:00:00", "%Y-%m-%d %H:%M:%S")
-            fin_dt = datetime.strptime(f"{fecha_fin} 23:59:59", "%Y-%m-%d %H:%M:%S")
-            filtros_sesion.append(Sesion.creado_en.between(inicio_dt, fin_dt))
-            filtros_mensaje.append(Mensaje.creado_en.between(inicio_dt, fin_dt))
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Formato de fecha inválido. Use YYYY-MM-DD.")
-
-    # 1. KPIs Globales
-    stmt_sesiones = select(func.count(Sesion.id)).where(and_(*filtros_sesion))
-    res_sesiones = await db.execute(stmt_sesiones)
-    total_sesiones = res_sesiones.scalar() or 0
-
-    stmt_preguntas = select(func.count(Mensaje.id)).where(and_(*filtros_mensaje))
-    res_preguntas = await db.execute(stmt_preguntas)
-    total_preguntas = res_preguntas.scalar() or 0
-
-    filtros_escaladas = filtros_sesion.copy()
-    filtros_escaladas.append(Sesion.estado.in_(["en_cola", "atencion_humana"]))
-    stmt_escaladas = select(func.count(Sesion.id)).where(and_(*filtros_escaladas))
-    res_escaladas = await db.execute(stmt_escaladas)
-    escaladas = res_escaladas.scalar() or 0
-
-    resueltas_ia = total_sesiones - escaladas
-    resueltas_ia = max(resueltas_ia, 0)
-    tasa = round((resueltas_ia / total_sesiones) * 100, 1) if total_sesiones > 0 else 0.0
-
-    # 2. Datos Crudos Básicos
-    stmt_crudos = select(Sesion).where(and_(*filtros_sesion)).order_by(Sesion.creado_en.desc())
-    sesiones_crudas = (await db.execute(stmt_crudos)).scalars().all()
-    
-    datos_crudos = []
-    
-    # 3. Extracción Analítica de Tipología
-    for s in sesiones_crudas:
-        tipologia_detectada = "No Clasificada"
-        
-        # Si la sesión está cerrada, buscamos su mensaje de resolución
-        if s.estado == "cerrada":
-             stmt_cierre = select(Mensaje.contenido).where(and_(Mensaje.sesion_id == s.id, Mensaje.emisor == "sistema", Mensaje.contenido.like("[RESOLUCIÓN]%")))
-             res_cierre = await db.execute(stmt_cierre)
-             mensaje_resolucion = res_cierre.scalar()
-             
-             if mensaje_resolucion:
-                 # 1. Búsqueda por el nuevo formato estructurado "|| TIPOLOGIA: valor ||"
-                 match_nuevo = re.search(r"\|\|\s*TIPOLOGIA:\s*([^|]+)", mensaje_resolucion)
-                 if match_nuevo:
-                     tipologia_detectada = match_nuevo.group(1).strip().capitalize()
-                 else:
-                     # 2. Búsqueda de respaldo (Fallback) para tickets antiguos usando la lógica original
-                     # Extrae palabras clave directamente del texto
-                     texto_min = mensaje_resolucion.lower()
-                     if "peticion" in texto_min or "petición" in texto_min: tipologia_detectada = "Peticion"
-                     elif "queja" in texto_min: tipologia_detectada = "Queja"
-                     elif "reclamo" in texto_min: tipologia_detectada = "Reclamo"
-                     elif "sugerencia" in texto_min: tipologia_detectada = "Sugerencia"
-                     elif "felicitacion" in texto_min or "felicitación" in texto_min: tipologia_detectada = "Felicitacion"
-
-        datos_crudos.append({
-            "ID_Caso": str(s.id),
-            "Fecha_Ingreso": s.creado_en.strftime("%Y-%m-%d %H:%M:%S") if s.creado_en else "",
-            "Fecha_Actualizacion": s.actualizado_en.strftime("%Y-%m-%d %H:%M:%S") if s.actualizado_en else "",
-            "Nombre_Usuario": s.nombre_usuario or "Anónimo",
-            "Documento": s.documento_identidad or "N/A",
-            "Contacto_Email": s.correo or "N/A",
-            "Contacto_Telefono": s.celular or "N/A",
-            "Sede": s.sede or "No Definida",
-            "Perfil": s.tipo_usuario or "No Definido",
-            "Estado_Final": s.estado.replace("_", " ").title(),
-            "Tipologia_PQRSD": tipologia_detectada
-        })
-
-    # 4. Agrupación Preparada para Gráfico de Barras Apiladas (Recharts)
-    mapa_sedes = {}
-    for d in datos_crudos:
-        if d["Estado_Final"] == "Cerrada" and d["Tipologia_PQRSD"] != "No Clasificada":
-            sede = d["Sede"]
-            tipo = d["Tipologia_PQRSD"]
-            
-            # Normalizamos los tipos para que coincidan exactamente con las llaves que espera Recharts
-            if tipo == "Petición": tipo = "Peticion"
-            if tipo == "Felicitación": tipo = "Felicitacion"
-            
-            if sede not in mapa_sedes:
-                mapa_sedes[sede] = {"name": sede}
-            
-            mapa_sedes[sede][tipo] = mapa_sedes[sede].get(tipo, 0) + 1
-
-    distribucion_tipologia_sede = list(mapa_sedes.values())
-
-    return {
-        "sesiones_globales": total_sesiones,
-        "total_preguntas": total_preguntas,
-        "resueltas_ia": resueltas_ia,
-        "escaladas_humano": escaladas,
-        "tasa_contencion": tasa,
-        "datos_crudos": datos_crudos,
-        "distribucion_tipologia_sede": distribucion_tipologia_sede
-    }
 
 # ------------------------------------------------------------------------------
 # 5. Módulo de Auditoría (Historial General de Sesiones)
@@ -262,5 +141,3 @@ async def obtener_historial_general(db: AsyncSession = Depends(get_db)):
             "creado": sesion.creado_en.strftime("%Y-%m-%d %H:%M"),
             "actualizado": sesion.actualizado_en.strftime("%Y-%m-%d %H:%M")
         })
-
-    return lista_respuesta

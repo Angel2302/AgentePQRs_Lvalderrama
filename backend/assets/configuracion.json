@@ -1,4 +1,57 @@
 {
     "url_politicas": "https://www.ucundinamarca.edu.co/proteccion-de-datos-personales/",
-    "umbral_rag": 20.0
+    "umbral_rag": 20.0,
+    "atencion": {
+        "activo": true,
+        "dias": {
+            "0": [
+                [
+                    "08:00",
+                    "12:00"
+                ]
+            ],
+            "1": [
+                [
+                    "08:00",
+                    "12:00"
+                ]
+            ],
+            "2": [
+                [
+                    "08:00",
+                    "12:00"
+                ],
+                [
+                    "14:00",
+                    "18:00"
+                ]
+            ],
+            "3": [
+                [
+                    "08:00",
+                    "12:00"
+                ],
+                [
+                    "14:00",
+                    "18:00"
+                ]
+            ],
+            "4": [
+                [
+                    "08:00",
+                    "12:00"
+                ],
+                [
+                    "14:00",
+                    "17:00"
+                ]
+            ],
+            "5": [],
+            "6": []
+        },
+        "festivos": [],
+        "correos_aviso": [],
+        "correo_remitente": "",
+        "mensaje_fuera": "En este momento nuestros asesores no están disponibles. Tu consulta quedó registrada y te responderemos al correo que indicaste, lo antes posible."
+    }
 }

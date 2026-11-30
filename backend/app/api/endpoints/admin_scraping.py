@@ -117,12 +117,11 @@ async def ejecutar_scraping_segundo_plano(job_id: str, url: str, limite: int):
         # Pase lo que pase (éxito, error o cancelación) el trabajo deja de estar "en curso".
         trabajos_activos[job_id]["ejecutando"] = False
 
-@router.post("/iniciar")
-async def iniciar_extraccion(request: ScrapingRequest, background_tasks: BackgroundTasks):
-    # Una sola extracción a la vez (también protege contra el disparo automático del cron).
-    jid_activo, _ = trabajo_en_curso()
-    if jid_activo:
-        raise HTTPException(status_code=409, detail="Ya hay una actualización en curso. Detenla o espera a que termine.")
+_tareas_cron = set()   # referencias para que las tareas lanzadas por el cron no se pierdan
+
+
+def _registrar_trabajo() -> str:
+    """Crea el registro de un trabajo nuevo y devuelve su id."""
     _historial_logs.clear()          # cada actualización empieza con el registro limpio
     job_id = str(uuid.uuid4())
     trabajos_activos[job_id] = {
@@ -133,6 +132,16 @@ async def iniciar_extraccion(request: ScrapingRequest, background_tasks: Backgro
         "archivo_crudo": None,
         "archivo_optimizado": None
     }
+    return job_id
+
+
+@router.post("/iniciar")
+async def iniciar_extraccion(request: ScrapingRequest, background_tasks: BackgroundTasks):
+    # Una sola extracción a la vez (también protege contra el disparo automático del cron).
+    jid_activo, _ = trabajo_en_curso()
+    if jid_activo:
+        raise HTTPException(status_code=409, detail="Ya hay una actualización en curso. Detenla o espera a que termine.")
+    job_id = _registrar_trabajo()
     background_tasks.add_task(ejecutar_scraping_segundo_plano, job_id, request.url_objetivo, request.limite_paginas)
     return {"status": "success", "job_id": job_id, "mensaje": "Tarea iniciada."}
 
@@ -300,16 +309,17 @@ async def _bucle_cron_nativo():
             
             agregar_log_global(f"[CRON] Disparando extracción programada en URL: {_cron_config['url_objetivo']}")
             
-            # Lanzamos la tarea a nuestro propio endpoint interno
-            async with httpx.AsyncClient() as client:
-                payload = {
-                    "url_objetivo": _cron_config["url_objetivo"],
-                    "limite_paginas": _cron_config["limite_paginas"]
-                }
-                resp = await client.post("http://localhost:8000/api/v1/admin/conocimiento/iniciar", json=payload, timeout=10.0)
-                if resp.status_code == 409:
-                    agregar_log_global("[CRON] Omitido: ya había una actualización en curso.")
-            
+            # Se lanza directamente (sin llamar por HTTP: el endpoint ahora exige sesión de usuario)
+            jid_activo, _ = trabajo_en_curso()
+            if jid_activo:
+                agregar_log_global("[CRON] Omitido: ya había una actualización en curso.")
+            else:
+                job_id = _registrar_trabajo()
+                tarea = asyncio.create_task(ejecutar_scraping_segundo_plano(
+                    job_id, _cron_config["url_objetivo"], _cron_config["limite_paginas"]))
+                _tareas_cron.add(tarea)
+                tarea.add_done_callback(_tareas_cron.discard)
+
             await asyncio.sleep(65)
         except asyncio.CancelledError:
             agregar_log_global("[CRON] Tarea cancelada manualmente.")

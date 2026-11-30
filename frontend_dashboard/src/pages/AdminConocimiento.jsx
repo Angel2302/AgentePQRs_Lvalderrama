@@ -2,8 +2,21 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import '../Dashboard.css';
 import '../GestionConocimiento.css';
 import PanelDocumentos from '../components/PanelDocumentos';
+import { API_URL, getToken } from '../auth';
 
-const API = 'http://localhost:8000/api/v1/admin/conocimiento';
+const API = `${API_URL}/api/v1/admin/conocimiento`;
+
+// Descarga autenticada (un <a href> no envia el token)
+const descargarArchivo = async (nombre) => {
+  try {
+    const res = await fetch(`${API}/descargar/${encodeURIComponent(nombre)}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) throw new Error();
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+  } catch (e) { alert('No se pudo descargar el archivo.'); }
+};
 
 // Estado de la actualización -> texto para el usuario y color del indicador
 const ESTADOS = {
@@ -420,7 +433,7 @@ const AdminConocimiento = () => {
                           </td>
                           <td>{arch.peso_kb} KB</td>
                           <td style={{ textAlign: 'center' }}>
-                            <a href={`${API}/descargar/${arch.nombre}`} download className="btn-descarga-mini">Descargar</a>
+                            <button type="button" onClick={() => descargarArchivo(arch.nombre)} className="btn-descarga-mini">Descargar</button>
                           </td>
                         </tr>
                       ))}

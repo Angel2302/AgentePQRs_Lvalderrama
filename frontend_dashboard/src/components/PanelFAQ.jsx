@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import './PanelFAQ.css';
 
+import { API_URL } from '../auth';
 // Mismo servidor que usa el resto del dashboard.
-const API = 'http://localhost:8000/api/v1/admin/faq';
+const API = `${API_URL}/api/v1/admin/faq`;
 
 const VACIA = { id: null, pregunta: '', respuesta: '', activa: true };
 

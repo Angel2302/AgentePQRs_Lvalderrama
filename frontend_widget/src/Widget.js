@@ -1,5 +1,7 @@
+
 import React, { useState, useEffect, useRef } from 'react';
 import './Widget.css'; 
+import { API_URL, WS_URL } from './config';
 
 // Convierte las URL http(s) de un texto en enlaces clicables (sin usar HTML crudo).
 const renderTexto = (texto) => {
@@ -31,6 +33,7 @@ const Widget = () => {
   const [faqs, setFaqs] = useState([]);           // preguntas frecuentes configuradas en el dashboard
   const [faqAbierto, setFaqAbierto] = useState(false);   // modal de preguntas frecuentes
   const [faqSeleccionada, setFaqSeleccionada] = useState(null);
+  const [fueraHorario, setFueraHorario] = useState(false);   // la consulta quedó registrada para respuesta por correo
   const mensajesEndRef = useRef(null);
   const wsRef = useRef(null);
 
@@ -64,12 +67,14 @@ const Widget = () => {
   // RESTAURACIÓN DE BIDIRECCIONALIDAD Y ENRUTAMIENTO DIFY VÍA WEBSOCKET
   useEffect(() => {
     if (sesionIniciada && sesionId) {
-      const ws = new WebSocket(`ws://localhost:8000/api/v1/chat/ws/${sesionId}/usuario`);
+      const ws = new WebSocket(`${WS_URL}/api/v1/chat/ws/${sesionId}/usuario`);
       ws.onmessage = (evento) => {
         const data = JSON.parse(evento.data);
         
         // Apagamos el indicador de escritura apenas recibimos cualquier respuesta
         setEscribiendo(false);
+
+        if (data.fuera_horario) setFueraHorario(true);
 
         if (data.tipo === "nuevo_mensaje" || data.tipo === "alerta_sistema") {
           setMensajes(prev => [...prev, { 
@@ -88,7 +93,7 @@ const Widget = () => {
   useEffect(() => {
     if (!sesionIniciada) return;
     let cancelado = false;
-    fetch("http://localhost:8000/api/v1/faq")
+    fetch(`${API_URL}/api/v1/faq`)
       .then(r => (r.ok ? r.json() : []))
       .then(d => { if (!cancelado && Array.isArray(d)) setFaqs(d); })
       .catch(() => {});
@@ -111,7 +116,7 @@ const Widget = () => {
     setCargando(true);
     
     try {
-      const respuesta = await fetch("http://localhost:8000/api/v1/chat/iniciar", {
+      const respuesta = await fetch(`${API_URL}/api/v1/chat/iniciar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData)
@@ -293,7 +298,7 @@ const Widget = () => {
 
                   <label className="udec-checkbox">
                     <input type="checkbox" name="politicas_aceptadas" checked={formData.politicas_aceptadas} onChange={handleInputChange} required />
-                    <span>Acepto la <a href="http://localhost:8000/api/v1/admin/configuracion/politicas" target="_blank" rel="noopener noreferrer">política de tratamiento de datos</a>.</span>
+                    <span>Acepto la <a href={`${API_URL}/api/v1/admin/configuracion/politicas`} target="_blank" rel="noopener noreferrer">política de tratamiento de datos</a>.</span>
                   </label>
 
                   <button type="submit" disabled={cargando} className="udec-submit-btn">
@@ -357,6 +362,11 @@ const Widget = () => {
                   <div ref={mensajesEndRef} />
                 </div>
                 
+                {fueraHorario ? (
+                  <div className="udec-chat-input-form" style={{ justifyContent: 'center', fontSize: '0.85rem', color: '#555', padding: '12px' }}>
+                    Tu consulta quedó registrada. Te responderemos por correo.
+                  </div>
+                ) : (
                 <form className="udec-chat-input-form" onSubmit={enviarMensajeREST}>
                   <input 
                     type="text" 
@@ -370,6 +380,7 @@ const Widget = () => {
                     </svg>
                   </button>
                 </form>
+                )}
               </div>
             )}
 

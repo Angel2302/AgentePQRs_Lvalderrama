@@ -3,7 +3,8 @@ import axios from 'axios';
 import '../Dashboard.css';
 import '../Auditoria.css';
 
-const API_ADMIN = 'http://localhost:8000/api/v1/admin';
+import { API_URL } from '../auth';
+const API_ADMIN = `${API_URL}/api/v1/admin`;
 const API = `${API_ADMIN}/auditoria`;
 
 const TAM_PAGINA = [25, 50, 100];

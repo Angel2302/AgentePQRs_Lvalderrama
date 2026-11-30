@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import './ConfigPanel.css';
 import PanelFAQ from './PanelFAQ';
+import PanelUsuarios from './PanelUsuarios';
+import PanelAtencion from './PanelAtencion';
+import { API_URL } from '../auth';
 
-const ConfigPanel = ({ isOpen, onClose }) => {
+const ConfigPanel = ({ isOpen, onClose, esSuperadmin }) => {
   const [vistaActiva, setVistaActiva] = useState('menu');
   const [urlPoliticas, setUrlPoliticas] = useState("");
   const [umbralRag, setUmbralRag] = useState(35.0);
@@ -11,7 +14,7 @@ const ConfigPanel = ({ isOpen, onClose }) => {
 
   useEffect(() => {
     if (isOpen) {
-      fetch('http://localhost:8000/api/v1/admin/configuracion/global')
+      fetch(`${API_URL}/api/v1/admin/configuracion/global`)
         .then(res => res.json())
         .then(data => {
           setUrlPoliticas(data.url_politicas);
@@ -29,7 +32,7 @@ const ConfigPanel = ({ isOpen, onClose }) => {
     setMensaje({ tipo: '', texto: '' });
 
     try {
-      const response = await fetch('http://localhost:8000/api/v1/admin/configuracion/global', {
+      const response = await fetch(`${API_URL}/api/v1/admin/configuracion/global`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url_politicas: urlPoliticas, umbral_rag: parseFloat(umbralRag) }),
@@ -53,7 +56,6 @@ const ConfigPanel = ({ isOpen, onClose }) => {
         className="config-menu-item" 
         onClick={() => { setVistaActiva('politicas'); setMensaje({ tipo: '', texto: '' }); }}
       >
-        <div className="config-item-icon">🔗</div>
         <div className="config-item-text">
           <h5>Tratamiento de Datos</h5>
           <p>Configurar el enlace oficial de la universidad</p>
@@ -65,7 +67,6 @@ const ConfigPanel = ({ isOpen, onClose }) => {
         className="config-menu-item" 
         onClick={() => { setVistaActiva('similitud'); setMensaje({ tipo: '', texto: '' }); }}
       >
-        <div className="config-item-icon">🎯</div>
         <div className="config-item-text">
           <h5>Precisión del Asistente</h5>
           <p>Nivel de similitud para respuestas automáticas</p>
@@ -77,7 +78,6 @@ const ConfigPanel = ({ isOpen, onClose }) => {
         className="config-menu-item"
         onClick={() => { setVistaActiva('faq'); setMensaje({ tipo: '', texto: '' }); }}
       >
-        <div className="config-item-icon">💬</div>
         <div className="config-item-text">
           <h5>Preguntas Frecuentes</h5>
           <p>Botones con respuesta inmediata en la pantalla del chat</p>
@@ -85,8 +85,31 @@ const ConfigPanel = ({ isOpen, onClose }) => {
         <div className="config-item-arrow">›</div>
       </div>
 
+      <div
+        className="config-menu-item"
+        onClick={() => { setVistaActiva('atencion'); setMensaje({ tipo: '', texto: '' }); }}
+      >
+        <div className="config-item-text">
+          <h5>Horario y Correos</h5>
+          <p>Horario de atención, correos de aviso y respuesta fuera de horario</p>
+        </div>
+        <div className="config-item-arrow">›</div>
+      </div>
+
+      {esSuperadmin && (
+        <div
+          className="config-menu-item"
+          onClick={() => { setVistaActiva('usuarios'); setMensaje({ tipo: '', texto: '' }); }}
+        >
+          <div className="config-item-text">
+            <h5>Usuarios y Accesos</h5>
+            <p>Crear personas que pueden ingresar a la consola y definir su rol</p>
+          </div>
+          <div className="config-item-arrow">›</div>
+        </div>
+      )}
+
       <div className="config-menu-item futuro">
-        <div className="config-item-icon">🤖</div>
         <div className="config-item-text">
           <h5>Personalización del Agente</h5>
           <p>Ajustes de avatar, nombre y tono (Próximamente)</p>
@@ -171,7 +194,7 @@ const ConfigPanel = ({ isOpen, onClose }) => {
   return (
     <>
       <div className="config-overlay" onClick={onClose}></div>
-      <div className="config-drawer" style={vistaActiva === 'faq' ? { width: '520px', maxWidth: '100vw' } : undefined}>
+      <div className="config-drawer" style={(vistaActiva === 'faq' || vistaActiva === 'usuarios' || vistaActiva === 'atencion') ? { width: '560px', maxWidth: '100vw' } : undefined}>
         <div className="config-drawer-header">
           {vistaActiva !== 'menu' ? (
             <button className="config-back-btn" onClick={() => setVistaActiva('menu')}>
@@ -188,6 +211,8 @@ const ConfigPanel = ({ isOpen, onClose }) => {
           {vistaActiva === 'politicas' && renderPoliticas()}
           {vistaActiva === 'similitud' && renderSimilitud()}
           {vistaActiva === 'faq' && <PanelFAQ />}
+          {vistaActiva === 'atencion' && <PanelAtencion />}
+          {vistaActiva === 'usuarios' && esSuperadmin && <PanelUsuarios />}
         </div>
       </div>
     </>

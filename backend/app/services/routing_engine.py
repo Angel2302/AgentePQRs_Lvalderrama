@@ -118,10 +118,15 @@ async def evaluar_y_enrutar_respuesta(db: AsyncSession, sesion_id: UUID, respues
     # 2. Fallo catastrófico reportado internamente por Dify (Timeout o Error 500)
     if estado_dify == "error":
         logger.error(f">>> [FALLO COGNITIVO] Error interno de Dify. Escalando sesión {sesion_id}.")
-        await _escalar_a_humano(db, sesion_id)
+        resultado = await _escalar_a_humano(db, sesion_id)
+        if resultado.get("fuera_horario"):
+            texto_error = "He tenido un problema técnico procesando tu solicitud. " + resultado["mensaje"]
+        else:
+            texto_error = "He tenido un problema técnico procesando tu solicitud. Te transferiré con un asesor humano para asistencia inmediata."
         return {
             "accion": "escalado",
-            "mensaje_publico": etiqueta_visual + "He tenido un problema técnico procesando tu solicitud. Te transferiré con un asesor humano para asistencia inmediata."
+            "fuera_horario": resultado.get("fuera_horario", False),
+            "mensaje_publico": etiqueta_visual + texto_error
         }
 
     # 3. EVALUACIÓN DE BANDERA DETERMINISTA (BYPASS DE CORTESÍA)
@@ -218,17 +223,11 @@ async def evaluar_y_enrutar_respuesta(db: AsyncSession, sesion_id: UUID, respues
         }
     }
 
-async def _escalar_a_humano(db: AsyncSession, sesion_id: UUID):
+async def _escalar_a_humano(db: AsyncSession, sesion_id: UUID) -> dict:
     """
-    Actualiza el estado de la sesión en PostgreSQL para derivarla al dashboard WS.
+    Pasa la sesión a un asesor. Dentro del horario queda en la cola en vivo ("en_cola");
+    fuera del horario se registra como consulta por correo ("ticket_asincrono").
+    Devuelve {"fuera_horario": bool, "mensaje": str} con el texto que debe ver el usuario.
     """
-    stmt = update(Sesion).where(Sesion.id == sesion_id).values(estado="en_cola")
-    await db.execute(stmt)
-    
-    mensaje_sistema = Mensaje(
-        sesion_id=sesion_id,
-        emisor="sistema",
-        contenido="[ALERTA] Sesión escalada a atención humana."
-    )
-    db.add(mensaje_sistema)
-    await db.commit()
+    from app.services.escalamiento import escalar
+    return await escalar(db, sesion_id)

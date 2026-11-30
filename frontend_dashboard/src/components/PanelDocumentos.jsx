@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { API_URL } from '../auth';
 
 // Panel "Documentos adicionales" (PDF y Word).
 // Los documentos viven en el mismo dataset de Dify que la base del sitio web, con el prefijo DOC__,
 // por eso una actualización del sitio nunca los borra.
 // Estilos: GestionConocimiento.css (clases gc-*), importado por la pantalla que contiene este panel.
 
-const API = 'http://localhost:8000/api/v1/admin/conocimiento/documentos';
+const API = `${API_URL}/api/v1/admin/conocimiento/documentos`;
 
 const estadoVisible = (estado) => {
   if (estado === 'completed') return { texto: 'Listo', clase: 'gc-chip--ok' };

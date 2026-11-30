@@ -1,0 +1,34 @@
+/* Consultas fuera de horario - prefijo fh- */
+.fh-aviso{background:#fdf0d9;color:#a15c00;padding:9px 12px;font-size:12px;border-bottom:1px solid #e0e0e0}
+.fh-filtro{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid #e0e0e0}
+.fh-filtro button{flex:1;border:1px solid #cfd8d4;background:#fff;border-radius:14px;padding:4px 8px;font:inherit;font-size:12px;cursor:pointer}
+.fh-filtro button.activo{background:#1b4d3e;border-color:#1b4d3e;color:#fff}
+.fh-item{padding:11px 14px;border-bottom:1px solid #e0e0e0;cursor:pointer;display:grid;gap:3px}
+.fh-item:hover{background:#f4f6f5}
+.fh-l1{display:flex;justify-content:space-between;gap:8px;font-weight:600;font-size:.85rem;color:#333}
+.fh-l2{color:#666;font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fh-pill{display:inline-block;border-radius:10px;padding:2px 9px;font-size:11px;font-weight:700;white-space:nowrap}
+.fh-pill.bad{background:#fbe5e3;color:#b3261e}.fh-pill.ok{background:#e6f3e7;color:#2e7d32}
+.fh-vacio{padding:24px 16px;color:#888;text-align:center;font-size:.85rem}
+.fh-fondo{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:2000}
+.fh-modal{background:#fff;color:#1c2a26;border-radius:12px;width:min(780px,100%);max-height:92vh;overflow:auto;padding:20px 22px;display:flex;flex-direction:column;gap:12px}
+.fh-modal header{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.fh-modal h3{margin:0;font-size:18px}
+.fh-modal header p{margin:2px 0 0;color:#5d6b66;font-size:12px}
+.fh-ficha{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;background:#f4f6f5;border-radius:8px;padding:10px 12px;font-size:12px}
+.fh-ficha b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#5d6b66;font-weight:600}
+.fh-ficha span{overflow-wrap:anywhere}
+.fh-conv{border:1px solid #dfe5e2;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;max-height:200px;overflow:auto;font-size:13px}
+.fh-msg{padding:7px 10px;border-radius:8px;max-width:88%;white-space:pre-wrap}
+.fh-msg.usuario{background:#e5eff8;align-self:flex-end}.fh-msg.bot,.fh-msg.asesor{background:#eef2f0}
+.fh-rotulo{font-size:12px;color:#5d6b66;font-weight:600}
+.fh-campo{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:#5d6b66}
+.fh-campo input,.fh-campo textarea,.fh-campo select{border:1px solid #cfd8d4;border-radius:6px;padding:8px 10px;font:inherit;font-weight:400;font-size:13px;background:#fff;color:#1c2a26}
+.fh-campo input:disabled,.fh-campo textarea:disabled{background:#f4f6f5}
+.fh-campo textarea{min-height:130px;resize:vertical}
+.fh-acciones{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.fh-btn{border:1px solid #1b4d3e;background:#fff;color:#1b4d3e;padding:8px 14px;border-radius:6px;cursor:pointer;font:inherit;font-weight:600;font-size:13px}
+.fh-btn.solido{background:#1b4d3e;color:#fff}
+.fh-btn:disabled{opacity:.6;cursor:wait}
+.fh-error{background:#fbe5e3;color:#b3261e;border-radius:6px;padding:9px 12px;font-size:13px}
+.fh-ok{background:#e6f3e7;color:#2e7d32;border-radius:6px;padding:9px 12px;font-size:13px}

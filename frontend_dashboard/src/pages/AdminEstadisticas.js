@@ -1,370 +1,284 @@
 // ==============================================================================
-// Dashboard Gerencial - Plataforma de Business Intelligence PQR
+// Estadísticas - Agente PQR
+// Cinco módulos: Resumen, Calidad del agente, Público y PQRSD, Operación, Informe.
+// Todos los números vienen de GET /api/v1/admin/estadisticas (una sola consulta por periodo).
 // ==============================================================================
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
-import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer,
-  PieChart, Pie, Cell, LineChart, Line
-} from 'recharts';
-import '../Dashboard.css';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import '../Estadisticas.css';
+import { API_URL, getToken } from '../auth';
 
-const API_BASE_URL = "http://localhost:8000/api/v1/admin";
+const API = `${API_URL}/api/v1/admin/estadisticas`;
+const C = { c1: '#1b4d3e', c2: '#2f7fb5', c3: '#d98324', c4: '#8a5bb0', c5: '#b9c4bf' };
+const TIPOS = [['Peticion', 'Petición', C.c2], ['Queja', 'Queja', C.c3], ['Reclamo', 'Reclamo', C.c4], ['Sugerencia', 'Sugerencia', C.c1], ['Felicitacion', 'Felicitación', C.c5]];
+const NIVEL = { ok: 'Bien', warn: 'Revisar', bad: 'Atender', info: 'Dato' };
+const fmt = (v, d = 1) => (v === null || v === undefined ? '—' : Number(v).toLocaleString('es-CO', { maximumFractionDigits: d }));
+const iso = (d) => { const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 10); };
+const restarDias = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
 
+function Delta({ actual, previo, unidad = '%', invertir = false }) {
+  if (previo === null || previo === undefined || actual === null || actual === undefined) return null;
+  const d = Math.round((actual - previo) * 10) / 10;
+  if (d === 0) return <span>igual que el periodo anterior</span>;
+  const bien = invertir ? d < 0 : d > 0;
+  return <span><span className={bien ? 'es-up' : 'es-down'}>{d > 0 ? '+' : '−'}{fmt(Math.abs(d))}{unidad === '%' ? ' pts' : ' ' + unidad}</span> frente al periodo anterior</span>;
+}
+
+function Kpi({ t, n, d }) {
+  return <div className="es-kpi"><div className="t">{t}</div><div className="n">{n}</div><div className="d">{d}</div></div>;
+}
+
+function Barras({ filas, color = C.c1, total }) {
+  const max = Math.max(1, ...filas.map(f => f.value));
+  if (!filas.length) return <div className="es-vacio">Sin datos en el periodo.</div>;
+  return filas.map(f => (
+    <div className="es-hb" key={f.name}>
+      <span>{f.name}</span>
+      <div className="pista"><span style={{ width: `${f.value / max * 100}%`, background: f.color || color }} /></div>
+      <span className="v">{f.value}{total ? ` · ${fmt(f.value / total * 100, 0)}%` : ''}</span>
+    </div>
+  ));
+}
+
+function Tendencia({ datos }) {
+  const W = 640, H = 150, p = 28;
+  const max = Math.max(5, ...datos.map(d => d.total)) * 1.1;
+  const x = (i) => p + (datos.length === 1 ? 0 : i * (W - p * 2) / (datos.length - 1));
+  const y = (n) => H - p - (n / max) * (H - p * 2);
+  const pts = datos.map((d, i) => `${x(i)},${y(d.total)}`).join(' ');
+  const marcas = [0, Math.round(max / 2), Math.round(max)];
+  const ult = datos.length - 1;
+  const paso = datos.length > 1 ? (W - p * 2) / (datos.length - 1) : 10;
+  return (
+    <svg viewBox={`0 0 ${W} ${H + 8}`} width="100%" role="img" aria-label="Conversaciones por día">
+      {datos.map((d, i) => d.finde ? <rect key={i} x={x(i) - paso / 2} y={p - 8} width={paso} height={H - p * 2 + 8} fill="#eef2f0" /> : null)}
+      {marcas.map(t => (<g key={t}><line x1={p} x2={W - p} y1={y(t)} y2={y(t)} stroke="#dfe5e2" /><text x={p - 6} y={y(t) + 4} fontSize="10" textAnchor="end" fill="#5d6b66">{t}</text></g>))}
+      <polyline points={pts} fill="none" stroke={C.c1} strokeWidth="2" />
+      {datos.length > 0 && <>
+        <circle cx={x(ult)} cy={y(datos[ult].total)} r="4" fill={C.c1} stroke="#fff" strokeWidth="2" />
+        <text x={x(ult)} y={y(datos[ult].total) - 9} fontSize="11" textAnchor="end" fill="#1c2a26" fontWeight="600">{datos[ult].total}</text>
+        <text x={p} y={H + 6} fontSize="10" fill="#5d6b66">{datos[0].fecha}</text>
+        <text x={W - p} y={H + 6} fontSize="10" textAnchor="end" fill="#5d6b66">{datos[ult].fecha}</text>
+      </>}
+    </svg>
+  );
+}
+
+function Horas({ datos }) {
+  const max = Math.max(1, ...datos.map(h => h.dentro + h.fuera));
+  return (
+    <>
+      <div className="es-horas">
+        {datos.map(h => (
+          <div key={h.hora} title={`${h.hora}:00 · ${h.dentro + h.fuera} conversaciones`}>
+            <span style={{ height: `${h.fuera / max * 100}%`, background: C.c3, borderRadius: '3px 3px 0 0' }} />
+            <span style={{ height: `${h.dentro / max * 100}%`, background: C.c1, borderRadius: h.fuera ? 0 : '3px 3px 0 0' }} />
+          </div>
+        ))}
+      </div>
+      <div className="es-eje">{datos.map(h => <span key={h.hora}>{h.hora % 3 === 0 ? h.hora : ''}</span>)}</div>
+      <div className="es-ley">
+        <span><i style={{ background: C.c1 }} />Dentro del horario de atención</span>
+        <span><i style={{ background: C.c3 }} />Fuera de horario</span>
+      </div>
+    </>
+  );
+}
+
+const Tabla = ({ cols, filas }) => (
+  <div className="es-tabla"><table>
+    <thead><tr>{cols.map(c => <th key={c.k} className={c.num ? 'num' : ''}>{c.t}</th>)}</tr></thead>
+    <tbody>{filas.map((f, i) => <tr key={i}>{cols.map(c => <td key={c.k} className={c.num ? 'num' : ''}>{c.r ? c.r(f) : f[c.k]}</td>)}</tr>)}</tbody>
+  </table></div>
+);
+
+// ------------------------------------------------------------------------------
 export default function AdminEstadisticas() {
-  const [fechaInicio, setFechaInicio] = useState("");
-  const [fechaFin, setFechaFin] = useState("");
+  const [rango, setRango] = useState('7');       // '1' | '7' | '30' | 'rango'
+  const [desde, setDesde] = useState(restarDias(6));
+  const [hasta, setHasta] = useState(iso(new Date()));
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(true);
-  
-  // Vistas del menú lateral de BI
-  const [vistaActiva, setVistaActiva] = useState("resumen"); 
-  
-  // Filtros dinámicos en frontend
-  const [filtroDemRol, setFiltroDemRol] = useState("Todos");
-  const [filtroDemSede, setFiltroDemSede] = useState("Todos");
-  const [filtroRendEstado, setFiltroRendEstado] = useState("Todos");
+  const [error, setError] = useState('');
+  const [modulo, setModulo] = useState('resumen');
+  const [filtroPerfil, setFiltroPerfil] = useState('Todos');
+  const [filtroEstado, setFiltroEstado] = useState('Todos');
+  const [descargando, setDescargando] = useState(false);
 
-  const cargarEstadisticas = async () => {
-    setCargando(true);
+  const cargar = useCallback(async (d, h) => {
+    setCargando(true); setError('');
     try {
-      let url = `${API_BASE_URL}/estadisticas`;
-      if (fechaInicio && fechaFin) {
-        url += `?fecha_inicio=${fechaInicio}&fecha_fin=${fechaFin}`;
-      }
-      const response = await axios.get(url);
-      setDatos(response.data);
-    } catch (error) {
-      console.error("Error al cargar métricas:", error);
-    } finally {
-      setCargando(false);
-    }
-  };
-
-  useEffect(() => {
-    cargarEstadisticas();
+      const res = await fetch(`${API}?desde=${d}&hasta=${h}`);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.detail || 'No se pudieron cargar las estadísticas.');
+      setDatos(j);
+    } catch (e) { setError(e.message); } finally { setCargando(false); }
   }, []);
 
-  // Función núcleo para agrupar dinámicamente cualquier columna
-  const getDistribucion = (datosArray, campo) => {
-    if (!datosArray) return [];
-    const conteo = {};
-    datosArray.forEach(item => {
-      const val = item[campo] || "Sin Definir";
-      conteo[val] = (conteo[val] || 0) + 1;
-    });
-    return Object.keys(conteo).map(k => ({ name: k, value: conteo[k] })).sort((a,b) => b.value - a.value);
+  useEffect(() => { cargar(desde, hasta); /* eslint-disable-next-line */ }, []);
+
+  const elegir = (r) => {
+    setRango(r);
+    if (r === 'rango') return;
+    const d = restarDias(Number(r) - 1), h = iso(new Date());
+    setDesde(d); setHasta(h); cargar(d, h);
   };
 
-  const calcularTiempoPromedioResolucion = (datosArray) => {
-    if (!datosArray) return 0;
-    let totalMinutos = 0;
-    let validos = 0;
-    datosArray.forEach(item => {
-      if(item.Fecha_Ingreso && item.Fecha_Actualizacion && item.Estado_Final === "Cerrada") {
-         const inicio = new Date(item.Fecha_Ingreso);
-         const fin = new Date(item.Fecha_Actualizacion);
-         totalMinutos += (fin - inicio) / 60000;
-         validos++;
-      }
-    });
-    return validos > 0 ? (totalMinutos / validos).toFixed(1) : 0;
+  const descargarCSV = async () => {
+    setDescargando(true);
+    try {
+      const res = await fetch(`${API}/exportar?desde=${desde}&hasta=${hasta}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+      if (!res.ok) throw new Error();
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url; a.download = `estadisticas_pqr_${desde}_${hasta}.csv`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    } catch (e) { setError('No se pudo descargar el CSV.'); } finally { setDescargando(false); }
   };
 
-  const descargarCSV = () => {
-    if (!datos || datos.datos_crudos.length === 0) return alert("No hay datos para exportar.");
-    const headers = Object.keys(datos.datos_crudos[0]).join(",");
-    const filas = datos.datos_crudos.map(obj => 
-      Object.values(obj).map(val => `"${val || ''}"`).join(",")
-    ).join("\n");
+  // Datos del módulo "Público": se agrupan en el navegador desde el cubo, para filtrar sin volver al servidor
+  const pub = useMemo(() => {
+    if (!datos) return null;
+    const cubo = datos.publico.cubo.filter(c => filtroPerfil === 'Todos' || c.perfil === filtroPerfil);
+    const suma = (campo) => { const m = {}; cubo.forEach(c => { m[c[campo]] = (m[c[campo]] || 0) + c.n; }); return Object.entries(m).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value); };
+    const cruce = {};
+    cubo.filter(c => c.tipologia).forEach(c => { cruce[c.sede] = cruce[c.sede] || { name: c.sede }; cruce[c.sede][c.tipologia] = (cruce[c.sede][c.tipologia] || 0) + c.n; });
+    return { sede: suma('sede'), tipologia: cubo.filter(c => c.tipologia), cruce: Object.values(cruce) };
+  }, [datos, filtroPerfil]);
 
-    const csvContent = "data:text/csv;charset=utf-8," + headers + "\n" + filas;
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Reporte_Analitico_PQR_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const titulos = {
+    resumen: ['Resumen ejecutivo', 'Qué pasó en el periodo y qué requiere atención.'],
+    calidad: ['Calidad del agente', 'Qué responde bien, qué no sabe y qué conviene agregar a la base de conocimiento.'],
+    publico: ['Público y PQRSD', 'Quién escribe, desde dónde y con qué tipo de caso.'],
+    operacion: ['Operación y tiempos', 'Cuánto tarda la atención y cómo se reparte entre asesores.'],
+    informe: ['Informe imprimible', 'Informe de gestión del periodo, listo para imprimir o guardar como PDF.'],
   };
+  const k = datos?.kpis, kp = datos?.anterior, tieneAnt = kp && kp.conversaciones > 0;
 
-  const generarInterpretacion = () => {
-    if (!datos || datos.datos_crudos.length === 0) return "No hay datos suficientes para generar un análisis.";
-    const distSedes = getDistribucion(datos.datos_crudos, "Sede");
-    const distRoles = getDistribucion(datos.datos_crudos, "Perfil");
-    const sedeMayor = distSedes[0];
-    const rolMayor = distRoles[0];
-    const tiempoProm = calcularTiempoPromedioResolucion(datos.datos_crudos);
-    
-    return `Análisis Automatizado: En el periodo actual se registraron ${datos.sesiones_globales} interacciones totales. El agente automático institucional logró contener y resolver el ${datos.tasa_contencion}% de las solicitudes de manera autónoma, reduciendo drásticamente la carga operativa. Geográficamente, la sede con mayor demanda fue ${sedeMayor?.name || 'N/A'} concentrando ${sedeMayor?.value || 0} casos. El perfil predominante corresponde a ${rolMayor?.name || 'N/A'}. Los casos resueltos por asesores humanos tomaron un promedio de ${tiempoProm} minutos. Requieren especial atención y seguimiento continuo los ${datos.escaladas_humano} casos que debieron ser escalados a talento humano por complejidad.`;
+  const vista = () => {
+    if (cargando && !datos) return <div className="es-cargando">Generando reportes…</div>;
+    if (!datos) return null;
+    if (k.conversaciones === 0 && modulo !== 'informe') return <div className="es-card"><div className="es-vacio">No hay conversaciones en este periodo. Prueba con un rango más amplio.</div></div>;
+
+    if (modulo === 'resumen') return (<>
+      <div className="es-kpis">
+        <Kpi t="Conversaciones" n={k.conversaciones} d={tieneAnt ? <Delta actual={k.conversaciones} previo={kp.conversaciones} unidad="" /> : 'sin periodo anterior para comparar'} />
+        <Kpi t="Resueltas solo por el agente" n={`${fmt(k.pct_resueltas)}%`} d={<>{k.resueltas_agente} de {k.conversaciones}{tieneAnt && <> · <Delta actual={k.pct_resueltas} previo={kp.pct_resueltas} /></>}</>} />
+        <Kpi t="Atendidas por un asesor" n={`${fmt(k.pct_asesor)}%`} d={`${k.atendidas_asesor} en vivo`} />
+        <Kpi t="Recibidas fuera de horario" n={k.fuera_horario} d={k.fuera_pendientes ? `${k.fuera_pendientes} sin responder · la más antigua: ${fmt(k.fuera_mas_antigua_h, 0)} h` : 'ninguna pendiente'} />
+        <Kpi t="Espera media por un asesor" n={k.espera_media_min === null ? '—' : `${fmt(k.espera_media_min)} min`} d={tieneAnt && kp.espera_media_min !== null ? <Delta actual={k.espera_media_min} previo={kp.espera_media_min} unidad="min" invertir /> : 'sin dato comparable'} />
+      </div>
+      <div className="es-card" style={{ marginBottom: 12 }}>
+        <h3>Análisis de la operación</h3>
+        <p className="es-sub">Redactado automáticamente con las cifras del periodo. Cada frase sale de un dato verificable.</p>
+        <ul className="es-hallazgos">{datos.hallazgos.map((h, i) => <li key={i}><span className={`es-pill ${h.nivel}`}>{NIVEL[h.nivel]}</span><span>{h.texto}</span></li>)}</ul>
+      </div>
+      <div className="es-grid">
+        <div className="es-card"><h3>Conversaciones por día</h3><p className="es-sub">Las franjas grises son sábados y domingos.</p><Tendencia datos={datos.tendencia} /></div>
+        <div className="es-card"><h3>Cuándo escribe la gente</h3><p className="es-sub">Conversaciones por hora del día, en el periodo.</p><Horas datos={datos.por_hora} /></div>
+      </div>
+    </>);
+
+    if (modulo === 'calidad') { const q = datos.calidad; return (<>
+      <div className="es-kpis">
+        <Kpi t="Respondidas con fuentes" n={`${fmt(q.pct_respondidas)}%`} d={`${q.decisiones[0].value} de ${q.total_respuestas} respuestas`} />
+        <Kpi t="Sin información en la base" n={`${fmt(q.pct_sin_info)}%`} d="El agente se abstuvo, como debe" />
+        <Kpi t="Umbral de confianza actual" n={q.umbral_actual ?? '—'} d="Se cambia en Ajustes globales" />
+        <Kpi t="Conversaciones con insistencia" n={q.insistencia} d="El usuario repitió la pregunta" />
+      </div>
+      <div className="es-grid">
+        <div className="es-card"><h3>Qué pasó con cada pregunta</h3><p className="es-sub">Decisión que tomó el agente.</p>
+          <Barras filas={q.decisiones.map((d, i) => ({ ...d, color: [C.c1, C.c3, C.c2, C.c5][i] }))} /></div>
+        <div className="es-card"><h3>Qué no supo responder</h3><p className="es-sub">Temas repetidos sin respuesta. Es la lista de trabajo para mejorar la base.</p>
+          {q.sin_respuesta.length ? <Tabla cols={[{ k: 'tema', t: 'Tema' }, { k: 'veces', t: 'Veces', num: true }, { k: 'causa', t: 'Causa probable', r: f => <span className="es-pill neutro">{f.causa}</span> }]} filas={q.sin_respuesta} /> : <div className="es-vacio">El agente respondió todo lo que se le preguntó.</div>}</div>
+      </div>
+      <div className="es-card"><h3>Temas más consultados</h3><p className="es-sub">Agrupados por palabras clave. Los más repetidos son candidatos a pregunta frecuente fija.</p><Barras filas={q.temas_frecuentes} color={C.c2} /></div>
+    </>); }
+
+    if (modulo === 'publico') {
+      const perfiles = datos.publico.perfil.map(p => p.name);
+      const totalPerfil = datos.publico.perfil.reduce((a, b) => a + b.value, 0);
+      return (<>
+        <div className="es-filtros"><span>Filtrar por perfil:</span>
+          {['Todos', ...perfiles].map(p => <button key={p} className={`es-chip ${filtroPerfil === p ? 'activo' : ''}`} onClick={() => setFiltroPerfil(p)}>{p}</button>)}</div>
+        <div className="es-grid">
+          <div className="es-card"><h3>Por perfil</h3><p className="es-sub">Porcentaje sobre el total.</p><Barras filas={datos.publico.perfil} total={totalPerfil} /></div>
+          <div className="es-card"><h3>Por sede</h3><p className="es-sub">{filtroPerfil === 'Todos' ? 'Dónde está el público que escribe.' : `Solo perfil ${filtroPerfil}.`}</p><Barras filas={pub.sede} color={C.c2} /></div>
+        </div>
+        <div className="es-card"><h3>Tipo de caso por sede</h3><p className="es-sub">Solo casos cerrados por un asesor y clasificados.</p>
+          {pub.cruce.length === 0 ? <div className="es-vacio">Aún no hay casos clasificados en este periodo.</div> :
+            pub.cruce.map(r => { const tot = TIPOS.reduce((a, t) => a + (r[t[0]] || 0), 0); const mx = Math.max(...pub.cruce.map(x => TIPOS.reduce((a, t) => a + (x[t[0]] || 0), 0))); return (
+              <div className="es-hb" key={r.name}><span>{r.name}</span>
+                <div className="pista" style={{ height: 18 }}>{TIPOS.map(t => r[t[0]] ? <span key={t[0]} title={`${t[1]}: ${r[t[0]]}`} style={{ width: `${r[t[0]] / mx * 100}%`, background: t[2] }} /> : null)}</div>
+                <span className="v">{tot}</span></div>); })}
+          <div className="es-ley">{TIPOS.map(t => <span key={t[0]}><i style={{ background: t[2] }} />{t[1]}</span>)}</div></div>
+      </>);
+    }
+
+    if (modulo === 'operacion') {
+      const estados = datos.operacion.estados.filter(e => filtroEstado === 'Todos' || e.name.toLowerCase().includes(filtroEstado.toLowerCase()));
+      const filtros = ['Todos', 'Resuelta', 'Cerrada', 'Fuera de horario', 'En cola'];
+      return (<>
+        <div className="es-kpis">
+          <Kpi t="Espera hasta que un asesor toma el caso" n={k.espera_media_min === null ? '—' : `${fmt(k.espera_media_min)} min`} d={k.espera_mediana_min === null ? 'sin casos atendidos en vivo' : `Mediana ${fmt(k.espera_mediana_min)} min · peor caso ${fmt(k.espera_max_min)} min`} />
+          <Kpi t="Duración de la atención en vivo" n={k.duracion_media_min === null ? '—' : `${fmt(k.duracion_media_min)} min`} d="Promedio por caso cerrado" />
+          <Kpi t="Respuesta a consultas fuera de horario" n={k.respuesta_fuera_h === null ? '—' : `${fmt(k.respuesta_fuera_h)} h`} d={`${k.fuera_respondidas} de ${k.fuera_horario} respondidas`} />
+          <Kpi t="Fuera de horario sin responder" n={k.fuera_pendientes} d={k.fuera_pendientes ? `la más antigua: ${fmt(k.fuera_mas_antigua_h, 0)} h` : 'todo al día'} />
+        </div>
+        <div className="es-grid">
+          <div className="es-card"><h3>Estado de los casos</h3><p className="es-sub">Filtra para ver una parte.</p>
+            <div className="es-filtros">{filtros.map(f => <button key={f} className={`es-chip ${filtroEstado === f ? 'activo' : ''}`} onClick={() => setFiltroEstado(f)}>{f === 'Resuelta' ? 'Por el agente' : f}</button>)}</div>
+            <Barras filas={estados.map((e, i) => ({ ...e, color: [C.c1, C.c2, C.c3, C.c4, C.c5][i % 5] }))} /></div>
+          <div className="es-card"><h3>Carga por asesor</h3><p className="es-sub">Para repartir turnos, no para evaluar personas.</p>
+            {datos.operacion.asesores.length ? <Tabla cols={[{ k: 'nombre', t: 'Asesor' }, { k: 'casos', t: 'Casos', num: true }, { k: 'e', t: 'Espera media', num: true, r: f => f.espera_media_min === null ? '—' : `${fmt(f.espera_media_min)} min` }, { k: 'd', t: 'Duración', num: true, r: f => f.duracion_media_min === null ? '—' : `${fmt(f.duracion_media_min)} min` }]} filas={datos.operacion.asesores} /> : <div className="es-vacio">Aún no hay casos atendidos por asesores en este periodo.</div>}</div>
+        </div>
+      </>);
+    }
+
+    const inf = datos.informe;
+    return (<>
+      <div className="es-barra-informe"><button className="es-btn solido" onClick={() => window.print()}>Imprimir o guardar como PDF</button></div>
+      <div className="es-informe">
+        <p style={{ margin: 0, color: '#555', fontSize: 12 }}>Universidad de Cundinamarca · Agente PQR</p>
+        <h2>{inf.titulo}</h2>
+        <h4>1. Resumen</h4><p>{inf.resumen}</p>
+        <h4>2. Hallazgos</h4><ul>{inf.hallazgos.map((t, i) => <li key={i}>{t}</li>)}</ul>
+        <h4>3. Indicadores</h4>
+        <table><tbody>
+          <tr><td>Conversaciones</td><td className="num">{k.conversaciones}</td></tr>
+          <tr><td>Resueltas solo por el agente</td><td className="num">{fmt(k.pct_resueltas)}%</td></tr>
+          <tr><td>Atendidas por un asesor en vivo</td><td className="num">{k.atendidas_asesor}</td></tr>
+          <tr><td>Recibidas fuera de horario</td><td className="num">{k.fuera_horario}</td></tr>
+          <tr><td>Espera media por un asesor</td><td className="num">{k.espera_media_min === null ? '—' : `${fmt(k.espera_media_min)} min`}</td></tr>
+          <tr><td>Duración media de atención en vivo</td><td className="num">{k.duracion_media_min === null ? '—' : `${fmt(k.duracion_media_min)} min`}</td></tr>
+          <tr><td>Respuesta media a consultas fuera de horario</td><td className="num">{k.respuesta_fuera_h === null ? '—' : `${fmt(k.respuesta_fuera_h)} h`}</td></tr>
+          <tr><td>Consultas fuera de horario sin responder</td><td className="num">{k.fuera_pendientes}</td></tr>
+        </tbody></table>
+        <h4>4. Recomendaciones</h4><ul>{inf.recomendaciones.map((t, i) => <li key={i}>{t}</li>)}</ul>
+        <p className="pie">Generado automáticamente a partir de los registros del sistema. Todas las cifras provienen de la base de datos del agente.</p>
+      </div>
+    </>);
   };
-
-  // Colores Corporativos Universales
-  const COLORES_PIE = ['#1b4d3e', '#2980b9', '#e67e22', '#8e44ad', '#27ae60', '#c0392b', '#f39c12'];
-  const COLORES_PQRSD = {
-      "Peticion": "#2980b9",
-      "Queja": "#e67e22",
-      "Reclamo": "#c0392b",
-      "Sugerencia": "#27ae60",
-      "Felicitacion": "#8e44ad"
-  };
-
-  // Lógica de filtrado en cliente
-  let datosDemograficosFiltrados = [];
-  let distSedesFiltrada = [];
-  let distRolesFiltrada = [];
-  let datosComportamientoFiltrados = [];
-  let distEstadosFiltrada = [];
-  let distPqrsdGlobal = [];
-
-  if (datos && datos.datos_crudos) {
-    // Para Demografía
-    datosDemograficosFiltrados = datos.datos_crudos.filter(d => 
-      (filtroDemRol === "Todos" || d.Perfil === filtroDemRol) &&
-      (filtroDemSede === "Todos" || d.Sede === filtroDemSede)
-    );
-    distSedesFiltrada = getDistribucion(datosDemograficosFiltrados, "Sede");
-    distRolesFiltrada = getDistribucion(datosDemograficosFiltrados, "Perfil");
-
-    // Para Rendimiento
-    datosComportamientoFiltrados = datos.datos_crudos.filter(d => 
-      (filtroRendEstado === "Todos" || d.Estado_Final === filtroRendEstado)
-    );
-    distEstadosFiltrada = getDistribucion(datosComportamientoFiltrados, "Estado_Final");
-
-    // Para Tipología Global (Módulo PQRSD)
-    const soloCerrados = datos.datos_crudos.filter(d => d.Estado_Final === "Cerrada" && d.Tipologia_PQRSD !== "No Clasificada");
-    distPqrsdGlobal = getDistribucion(soloCerrados, "Tipologia_PQRSD");
-  }
 
   return (
-    <div className="dashboard-container bi-container">
-      {/* BANNER IZQUIERDO DE NAVEGACIÓN BI */}
-      <div className="bi-sidebar no-print">
-        <div className="bi-sidebar-title">Módulos Analíticos</div>
-        <ul className="bi-nav">
-          <li className={vistaActiva === "resumen" ? "active" : ""} onClick={() => setVistaActiva("resumen")}>
-            <span className="bi-icon">📊</span> Resumen Ejecutivo
-          </li>
-          <li className={vistaActiva === "demografia" ? "active" : ""} onClick={() => setVistaActiva("demografia")}>
-            <span className="bi-icon">👥</span> Análisis Demográfico
-          </li>
-          {/* NUEVO MÓDULO PQRSD */}
-          <li className={vistaActiva === "pqrsd" ? "active" : ""} onClick={() => setVistaActiva("pqrsd")}>
-            <span className="bi-icon">📋</span> Naturaleza del Servicio (PQRSD)
-          </li>
-          <li className={vistaActiva === "rendimiento" ? "active" : ""} onClick={() => setVistaActiva("rendimiento")}>
-            <span className="bi-icon">⏱️</span> Rendimiento y Tiempos
-          </li>
-        </ul>
-        <div className="bi-sidebar-footer">
-          <p>Exportación de Datos</p>
-          <button className="bi-btn-csv" onClick={descargarCSV}>⬇ Descargar Base (CSV)</button>
-          <button className="bi-btn-print" onClick={() => window.print()}>🖨 Imprimir Informe</button>
+    <div className="es-root">
+      <nav className="es-lateral no-print" aria-label="Módulos">
+        <h5>Módulos analíticos</h5>
+        {Object.keys(titulos).map(m => <button key={m} className={`es-nav ${modulo === m ? 'activo' : ''}`} onClick={() => setModulo(m)}>{titulos[m][0]}</button>)}
+        <div className="es-pie">
+          <button className="es-btn" onClick={descargarCSV} disabled={descargando}>{descargando ? 'Preparando…' : 'Descargar base (CSV)'}</button>
+          <small>Una fila por conversación, sin datos personales, lista para Excel.</small>
         </div>
-      </div>
-
-      {/* ÁREA PRINCIPAL DE RESULTADOS */}
-      <div className="bi-main-content">
-        
-        {/* Filtros Globales de Fecha */}
-        <div className="filtros-bar no-print">
-          <div className="filtro-grupo">
-            <label style={{ fontSize: '0.85rem', fontWeight: 'bold', color: '#555' }}>Filtro de Fecha:</label>
-            <input type="date" value={fechaInicio} onChange={e => setFechaInicio(e.target.value)} />
-            <span style={{ color: '#888' }}> a </span>
-            <input type="date" value={fechaFin} onChange={e => setFechaFin(e.target.value)} />
-            <button className="btn-filtrar" onClick={cargarEstadisticas}>Aplicar</button>
-            <button className="btn-exportar" style={{marginLeft: '10px', backgroundColor: '#e0e0e0', color: '#333'}} onClick={() => {setFechaInicio(""); setFechaFin(""); setTimeout(cargarEstadisticas, 100);}}>Limpiar</button>
+      </nav>
+      <div className="es-main">
+        <div className="es-cab">
+          <div><h2>{titulos[modulo][0]}</h2><p>{titulos[modulo][1]}</p></div>
+          <div className="es-periodo no-print">
+            {[['1', 'Hoy'], ['7', '7 días'], ['30', '30 días'], ['rango', 'Rango…']].map(([v, t]) => <button key={v} className={`es-chip ${rango === v ? 'activo' : ''}`} onClick={() => elegir(v)}>{t}</button>)}
+            {rango === 'rango' && <span className="es-fechas"><input type="date" value={desde} max={hasta} onChange={e => setDesde(e.target.value)} aria-label="Desde" /> a <input type="date" value={hasta} min={desde} onChange={e => setHasta(e.target.value)} aria-label="Hasta" /><button className="es-btn" onClick={() => cargar(desde, hasta)}>Aplicar</button></span>}
           </div>
         </div>
-
-        {cargando || !datos ? (
-          <div style={{ textAlign: 'center', padding: '4rem', color: '#777', fontSize: '1.2rem' }}>Generando reportes analíticos...</div>
-        ) : (
-          <div className="bi-report-area">
-            
-            {/* 1. VISTA: RESUMEN EJECUTIVO */}
-            {vistaActiva === "resumen" && (
-              <div className="fade-in">
-                <h2 className="bi-section-title">Resumen Ejecutivo General</h2>
-                
-                <div className="kpi-grid">
-                  <div className="kpi-card bg-azul"><div className="kpi-icono">🌐</div><div className="kpi-datos"><h4>CASOS GLOBALES</h4><h2>{datos.sesiones_globales}</h2><p>Tickets totales</p></div></div>
-                  <div className="kpi-card bg-verde"><div className="kpi-icono">🤖</div><div className="kpi-datos"><h4>TASA DE RESOLUCIÓN</h4><h2>{datos.tasa_contencion}%</h2><p>Contenidos por IA</p></div></div>
-                  <div className="kpi-card bg-rojo"><div className="kpi-icono">⚠️</div><div className="kpi-datos"><h4>ESCALADOS A ASESOR</h4><h2>{datos.escaladas_humano}</h2><p>Intervención manual</p></div></div>
-                  <div className="kpi-card bg-naranja"><div className="kpi-icono">💬</div><div className="kpi-datos"><h4>INTERACCIONES</h4><h2>{datos.total_preguntas}</h2><p>Mensajes procesados</p></div></div>
-                </div>
-
-                <div className="grafico-panel" style={{ height: 'auto', marginTop: '1.5rem', backgroundColor: '#e8f5e9', border: '1px solid #c8e6c9' }}>
-                  <h3 style={{ color: '#2e7d32', marginBottom: '10px', fontSize: '1rem', borderBottom: 'none' }}>Análisis General de la Operación</h3>
-                  <p style={{ color: '#333', fontSize: '0.95rem', lineHeight: '1.6' }}>{generarInterpretacion()}</p>
-                </div>
-              </div>
-            )}
-
-            {/* 2. VISTA: DEMOGRAFÍA CON FILTROS CRUZADOS (Recharts Integrado) */}
-            {vistaActiva === "demografia" && (
-              <div className="fade-in">
-                <h2 className="bi-section-title">Análisis Demográfico Detallado</h2>
-                
-                <div className="bi-filtros-internos no-print">
-                  <label style={{display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.85rem', fontWeight: 'bold'}}>
-                    Filtrar por Perfil de Usuario:
-                    <select value={filtroDemRol} onChange={e => setFiltroDemRol(e.target.value)}>
-                      <option value="Todos">Mostrar Todos</option>
-                      <option value="Estudiante">Estudiante</option>
-                      <option value="Docente">Docente</option>
-                      <option value="Administrativo">Administrativo</option>
-                      <option value="Graduado">Graduado</option>
-                      <option value="Ciudadano">Ciudadano</option>
-                    </select>
-                  </label>
-                  
-                  <label style={{display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.85rem', fontWeight: 'bold'}}>
-                    Filtrar por Sede Institucional:
-                    <select value={filtroDemSede} onChange={e => setFiltroDemSede(e.target.value)}>
-                      <option value="Todos">Mostrar Todas</option>
-                      <option value="Fusagasugá">Fusagasugá</option>
-                      <option value="Girardot">Girardot</option>
-                      <option value="Ubaté">Ubaté</option>
-                      <option value="Chía">Chía</option>
-                      <option value="Facatativá">Facatativá</option>
-                      <option value="Soacha">Soacha</option>
-                      <option value="Zipaquirá">Zipaquirá</option>
-                    </select>
-                  </label>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '2rem' }}>
-                  <div className="grafico-panel" style={{ height: '350px' }}>
-                    <div className="grafico-header"><h3>Distribución por Sede</h3></div>
-                    {distSedesFiltrada.length === 0 ? (<p style={{color: '#999', margin: 'auto'}}>Sin datos</p>) : (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie data={distSedesFiltrada} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={60} outerRadius={80} label>
-                            {distSedesFiltrada.map((entry, index) => ( <Cell key={`cell-${index}`} fill={COLORES_PIE[index % COLORES_PIE.length]} /> ))}
-                          </Pie>
-                          <RechartsTooltip />
-                          <Legend />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    )}
-                  </div>
-                  
-                  <div className="grafico-panel" style={{ height: '350px' }}>
-                    <div className="grafico-header"><h3>Distribución por Perfil</h3></div>
-                    {distRolesFiltrada.length === 0 ? (<p style={{color: '#999', margin: 'auto'}}>Sin datos</p>) : (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie data={distRolesFiltrada} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={60} outerRadius={80} label>
-                            {distRolesFiltrada.map((entry, index) => ( <Cell key={`cell-${index}`} fill={COLORES_PIE[index % COLORES_PIE.length]} /> ))}
-                          </Pie>
-                          <RechartsTooltip />
-                          <Legend />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* 3. NUEVA VISTA: NATURALEZA DEL SERVICIO PQRSD */}
-            {vistaActiva === "pqrsd" && (
-              <div className="fade-in">
-                <h2 className="bi-section-title">Naturaleza del Servicio (PQRSD)</h2>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '2rem' }}>
-                  
-                  {/* Dona Global de PQRSD */}
-                  <div className="grafico-panel" style={{ height: '400px' }}>
-                    <div className="grafico-header"><h3>Volumen Global de Casos Resueltos</h3></div>
-                    {distPqrsdGlobal.length === 0 ? (<p style={{color: '#999', margin: 'auto'}}>No hay casos cerrados clasificados.</p>) : (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie data={distPqrsdGlobal} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={70} outerRadius={90}>
-                            {distPqrsdGlobal.map((entry, index) => ( <Cell key={`cell-${index}`} fill={COLORES_PQRSD[entry.name] || '#95a5a6'} /> ))}
-                          </Pie>
-                          <RechartsTooltip />
-                          <Legend />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    )}
-                  </div>
-
-                  {/* Cruce PQRSD por Sede (Barras Apiladas) */}
-                  <div className="grafico-panel" style={{ height: '400px' }}>
-                    <div className="grafico-header"><h3>Correlación Tipología vs. Sede Institucional</h3></div>
-                    {datos.distribucion_tipologia_sede.length === 0 ? (<p style={{color: '#999', margin: 'auto'}}>No hay datos cruzados suficientes.</p>) : (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={datos.distribucion_tipologia_sede} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e0e0e0" />
-                          <XAxis dataKey="name" tick={{fontSize: 12}} />
-                          <YAxis />
-                          <RechartsTooltip cursor={{fill: '#f4f6f8'}} />
-                          <Legend />
-                          <Bar dataKey="Peticion" stackId="a" fill="#2980b9" />
-                          <Bar dataKey="Queja" stackId="a" fill="#e67e22" />
-                          <Bar dataKey="Reclamo" stackId="a" fill="#c0392b" />
-                          <Bar dataKey="Sugerencia" stackId="a" fill="#27ae60" />
-                          <Bar dataKey="Felicitacion" stackId="a" fill="#8e44ad" />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    )}
-                  </div>
-
-                </div>
-              </div>
-            )}
-
-            {/* 4. VISTA: RENDIMIENTO Y TIEMPOS */}
-            {vistaActiva === "rendimiento" && (
-              <div className="fade-in">
-                <h2 className="bi-section-title">Rendimiento Operativo y Tiempos de Respuesta</h2>
-                
-                <div className="bi-filtros-internos no-print">
-                  <label style={{display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.85rem', fontWeight: 'bold'}}>
-                    Filtrar por Estado de Caso:
-                    <select value={filtroRendEstado} onChange={e => setFiltroRendEstado(e.target.value)}>
-                      <option value="Todos">Mostrar Todos</option>
-                      <option value="Cerrada">Casos Cerrados (Resueltos)</option>
-                      <option value="En Cola">Casos en Espera (En Cola)</option>
-                      <option value="Atencion Bot">Atendidos por IA</option>
-                    </select>
-                  </label>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '2rem' }}>
-                  <div className="grafico-panel" style={{ height: 'auto', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', backgroundColor: '#f4f6f8' }}>
-                    <h3 style={{ fontSize: '1.2rem', color: '#555', marginBottom: '10px' }}>Tiempo Promedio de Resolución</h3>
-                    <h1 style={{ fontSize: '4rem', color: '#e67e22', margin: 0 }}>{calcularTiempoPromedioResolucion(datosComportamientoFiltrados)}</h1>
-                    <span style={{ fontSize: '1rem', color: '#777' }}>Minutos / Ticket Cerrado</span>
-                  </div>
-
-                  <div className="grafico-panel" style={{ height: 'auto' }}>
-                    <div className="grafico-header"><h3>Desglose de Estados Actuales</h3></div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                      {distEstadosFiltrada.map((est, idx) => {
-                        const maximo = Math.max(...distEstadosFiltrada.map(e => e.value));
-                        const porcentaje = ((est.value / maximo) * 100).toFixed(0);
-                        return (
-                          <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
-                            <span style={{ width: '130px', fontWeight: 'bold', color: '#444', textAlign: 'right', fontSize: '0.85rem' }}>{est.name}</span>
-                            <div style={{ flex: 1, backgroundColor: '#f0f0f0', borderRadius: '10px', height: '20px', overflow: 'hidden' }}>
-                              <div style={{ width: `${porcentaje}%`, backgroundColor: '#2980b9', height: '100%', transition: 'width 0.5s' }}></div>
-                            </div>
-                            <span style={{ width: '40px', color: '#333', fontWeight: 'bold' }}>{est.value}</span>
-                          </div>
-                        )
-                      })}
-                      {distEstadosFiltrada.length === 0 && <p style={{color: '#999'}}>No hay casos con el filtro seleccionado.</p>}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        {error && <div className="es-error">{error}</div>}
+        {vista()}
       </div>
     </div>
   );

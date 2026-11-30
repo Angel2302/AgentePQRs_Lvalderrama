@@ -1,0 +1,38 @@
+/* Pantalla de ingreso - todas las clases llevan prefijo lg- */
+.lg-fondo {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(160deg, #12352a 0%, #1b4d3e 55%, #2d6a57 100%);
+  padding: 24px; font-family: inherit;
+}
+.lg-tarjeta {
+  background: #fff; width: 100%; max-width: 400px; border-radius: 10px;
+  box-shadow: 0 18px 50px rgba(0,0,0,0.30); overflow: hidden;
+}
+.lg-cabecera { background: #f8f9fa; border-bottom: 1px solid #e5e7eb; padding: 26px 32px 20px; }
+.lg-institucion { margin: 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #6b7280; }
+.lg-titulo { margin: 6px 0 0; font-size: 1.45rem; color: #1b4d3e; font-weight: 700; }
+.lg-cuerpo { padding: 24px 32px 30px; }
+.lg-texto { margin: 0 0 16px; color: #4b5563; font-size: 0.88rem; line-height: 1.45; }
+.lg-campo { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
+.lg-campo label { font-size: 0.78rem; font-weight: 600; color: #374151; }
+.lg-entrada { position: relative; }
+.lg-entrada input {
+  width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #ccd0d5; border-radius: 6px;
+  font-size: 0.92rem; font-family: inherit; background: #fff;
+}
+.lg-entrada input:focus { outline: none; border-color: #1b4d3e; box-shadow: 0 0 0 3px #c8e6c9; }
+.lg-entrada input.con-boton { padding-right: 78px; }
+.lg-ver {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: none; border: none;
+  color: #1b4d3e; font-size: 0.75rem; font-weight: 700; cursor: pointer; padding: 6px 8px; font-family: inherit;
+}
+.lg-error { background: #fdecea; color: #c62828; border: 1px solid #f5c2c0; border-radius: 6px; padding: 9px 12px; font-size: 0.83rem; margin-bottom: 14px; }
+.lg-aviso { background: #fff3cd; color: #856404; border: 1px solid #ffeeba; border-radius: 6px; padding: 9px 12px; font-size: 0.83rem; margin-bottom: 14px; }
+.lg-boton {
+  width: 100%; padding: 11px; border: none; border-radius: 6px; background: #1b4d3e; color: #fff;
+  font-size: 0.92rem; font-weight: 600; cursor: pointer; font-family: inherit; transition: background 0.15s;
+}
+.lg-boton:hover:not(:disabled) { background: #12352a; }
+.lg-boton:disabled { opacity: 0.6; cursor: wait; }
+.lg-enlace { display: block; margin: 14px auto 0; background: none; border: none; color: #6b7280; font-size: 0.8rem; cursor: pointer; text-decoration: underline; font-family: inherit; }
+.lg-reglas { margin: -4px 0 14px; padding-left: 18px; color: #6b7280; font-size: 0.78rem; line-height: 1.5; }

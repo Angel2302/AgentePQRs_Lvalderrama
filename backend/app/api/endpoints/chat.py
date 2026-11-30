@@ -17,6 +17,8 @@ from app.schemas.chat import PeticionUsuario, InicioSesionRequest
 from app.services.dify_client import consultar_agente_dify
 from app.services.routing_engine import evaluar_y_enrutar_respuesta, _escalar_a_humano
 from app.websockets.manager import manager
+from app.core.seguridad import leer_token
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -96,7 +98,10 @@ async def procesar_mensaje_usuario(peticion: PeticionUsuario, db: AsyncSession =
     # INTERCEPTOR DE BOTONES DE ACCIÓN (Evita consultar a Dify)
     # ---------------------------------------------------------
     if peticion.texto_pregunta == "/escalar_humano":
-        await _escalar_a_humano(db, sesion.id)
+        r = await _escalar_a_humano(db, sesion.id)
+        if r["fuera_horario"]:
+            return {"sesion_id": str(sesion.id), "estado_actual": "ticket_asincrono", "fuera_horario": True,
+                    "respuesta_sistema": r["mensaje"]}
         return {
             "sesion_id": str(sesion.id),
             "estado_actual": "en_cola",
@@ -134,7 +139,7 @@ async def procesar_mensaje_usuario(peticion: PeticionUsuario, db: AsyncSession =
     # Reestructuración de la respuesta final para admitir el paso de "opciones" (botones) al frontend
     respuesta_final = {
         "sesion_id": str(sesion.id),
-        "estado_actual": "en_cola" if resultado_enrutamiento["accion"] == "escalado" else "atencion_bot",
+        "estado_actual": ("ticket_asincrono" if resultado_enrutamiento.get("fuera_horario") else "en_cola") if resultado_enrutamiento["accion"] == "escalado" else "atencion_bot",
         "respuesta_sistema": resultado_enrutamiento["mensaje_publico"],
         "metadatos": resultado_enrutamiento.get("metadatos", {})
     }
@@ -145,11 +150,34 @@ async def procesar_mensaje_usuario(peticion: PeticionUsuario, db: AsyncSession =
 
     return respuesta_final
 
+async def _nombre_de_usuario(uid) -> str:
+    """Nombre del asesor que está conectado (para las estadísticas por asesor)."""
+    try:
+        from app.models.models import UsuarioAdmin
+        async with AsyncSessionLocal() as db:
+            u = (await db.execute(select(UsuarioAdmin).where(UsuarioAdmin.id == uuid.UUID(str(uid))))).scalars().first()
+            return u.nombre if u else None
+    except Exception:
+        return None
+
+
 # ------------------------------------------------------------------------------
 # 2. Endpoint WebSocket Unificado (Usuario <-> IA / Humano)
 # ------------------------------------------------------------------------------
 @router.websocket("/ws/{sesion_id}/{rol}")
 async def websocket_chat_humano(websocket: WebSocket, sesion_id: str, rol: str):
+    # Solo existen dos roles de conexión. El rol "asesor" exige un token válido (?token=...):
+    # sin esto, cualquiera podría conectarse como asesor y leer o escribir en las conversaciones.
+    if rol not in ("usuario", "asesor"):
+        await websocket.close(code=1008)
+        return
+    nombre_asesor = None
+    if rol == "asesor":
+        datos_token = leer_token(websocket.query_params.get("token") or "")
+        if not datos_token or datos_token.get("rol") not in ("superadmin", "administrador", "asesor"):
+            await websocket.close(code=1008)
+            return
+        nombre_asesor = await _nombre_de_usuario(datos_token.get("sub"))
     await manager.connect(websocket, sesion_id, rol)
     
     try:
@@ -179,7 +207,8 @@ async def websocket_chat_humano(websocket: WebSocket, sesion_id: str, rol: str):
 
                 if rol == "asesor":
                     if sesion.estado == 'en_cola':
-                         stmt_update = update(Sesion).where(Sesion.id == sesion_id).values(estado="atencion_humana")
+                         stmt_update = update(Sesion).where(Sesion.id == sesion_id).values(
+                             estado="atencion_humana", tomada_en=datetime.now(timezone.utc), atendido_por=nombre_asesor)
                          await db.execute(stmt_update)
                          await db.commit()
                     
@@ -193,11 +222,12 @@ async def websocket_chat_humano(websocket: WebSocket, sesion_id: str, rol: str):
                 elif rol == "usuario":
                     if sesion.estado == "atencion_bot":
                          if texto_mensaje == "/escalar_humano":
-                              await _escalar_a_humano(db, sesion.id)
+                              r = await _escalar_a_humano(db, sesion.id)
                               respuesta_final = {
                                   "tipo": "nuevo_mensaje",
                                   "emisor": "sistema",
-                                  "contenido": "Te he puesto en la cola de atención. Un asesor humano se conectará contigo en breve."
+                                  "contenido": r["mensaje"],
+                                  "fuera_horario": r["fuera_horario"],
                               }
                               await manager.send_personal_message(respuesta_final, websocket)
                               continue
@@ -245,6 +275,7 @@ async def websocket_chat_humano(websocket: WebSocket, sesion_id: str, rol: str):
                              "tipo": "nuevo_mensaje",
                              "emisor": "bot" if resultado_enrutamiento.get("accion") != "escalado" else "sistema",
                              "contenido": resultado_enrutamiento.get("mensaje_publico", "Error procesando tu petición."),
+                             "fuera_horario": bool(resultado_enrutamiento.get("fuera_horario")),
                          }
                          
                          if "opciones" in resultado_enrutamiento:
@@ -263,7 +294,8 @@ async def websocket_chat_humano(websocket: WebSocket, sesion_id: str, rol: str):
                          mensaje_rechazo = {
                              "tipo": "nuevo_mensaje",
                              "emisor": "sistema",
-                             "contenido": "Esta sesión ya no se encuentra activa."
+                             "contenido": ("Tu consulta ya quedó registrada y te responderemos por correo." if sesion.estado == "ticket_asincrono"
+                                           else "Esta sesión ya no se encuentra activa.")
                          }
                          await manager.send_personal_message(mensaje_rechazo, websocket)
 
