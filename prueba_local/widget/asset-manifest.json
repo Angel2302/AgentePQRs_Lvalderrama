@@ -1,0 +1,13 @@
+{
+  "files": {
+    "main.css": "http://localhost:3002/widget/static/css/main.c9fa6df6.css",
+    "main.js": "http://localhost:3002/widget/static/js/main.f132313b.js",
+    "index.html": "http://localhost:3002/widget/index.html",
+    "main.c9fa6df6.css.map": "http://localhost:3002/widget/static/css/main.c9fa6df6.css.map",
+    "main.f132313b.js.map": "http://localhost:3002/widget/static/js/main.f132313b.js.map"
+  },
+  "entrypoints": [
+    "static/css/main.c9fa6df6.css",
+    "static/js/main.f132313b.js"
+  ]
+}

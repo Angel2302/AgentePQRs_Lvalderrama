@@ -45,7 +45,7 @@ services:
       - 8.8.8.8
       - 8.8.4.4
     # ENLACE DE CREDENCIALES: Obliga a Docker a leer las llaves reales de Dify Cloud 
-    # directamente desde tu archivo .env, evadiendo el error de hostname
+    # directamente desde el archivo .env, evadiendo el error de hostname
     env_file:
       - ../../backend/.env
     environment:

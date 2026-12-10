@@ -9,6 +9,6 @@ const desdeBuild = process.env.REACT_APP_API_URL;
 
 export const API_URL = (desdePagina !== undefined ? desdePagina : (desdeBuild !== undefined ? desdeBuild : 'http://localhost:8000')).replace(/\/$/, '');
 
-export const WS_URL = API_URL
+export const WS_URL = /^https?:/i.test(API_URL)
   ? API_URL.replace(/^http/, 'ws')
-  : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}`;
+  : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}${API_URL}`;

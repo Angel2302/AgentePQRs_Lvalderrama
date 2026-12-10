@@ -1,6 +1,6 @@
 {
     "url_politicas": "https://www.ucundinamarca.edu.co/proteccion-de-datos-personales/",
-    "umbral_rag": 20.0,
+    "umbral_rag": 14.0,
     "atencion": {
         "activo": true,
         "dias": {
