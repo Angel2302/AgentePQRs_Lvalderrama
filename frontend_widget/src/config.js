@@ -7,7 +7,7 @@
 const desdePagina = typeof window !== 'undefined' ? window.UDEC_PQR_API : undefined;
 const desdeBuild = process.env.REACT_APP_API_URL;
 
-export const API_URL = (desdePagina !== undefined ? desdePagina : (desdeBuild !== undefined ? desdeBuild : 'http://localhost:8000')).replace(/\/$/, '');
+export const API_URL = (desdePagina !== undefined ? desdePagina : (desdeBuild !== undefined ? desdeBuild : 'http://localhost:8001')).replace(/\/$/, '');
 
 export const WS_URL = API_URL
   ? API_URL.replace(/^http/, 'ws')

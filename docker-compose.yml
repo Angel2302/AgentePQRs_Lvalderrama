@@ -1,0 +1,92 @@
+# ==============================================================================
+# Agente PQR - Universidad de Cundinamarca
+# https://appem.ucundinamarca.edu.co/pqrs/{dashboard,widget,api}
+# ==============================================================================
+name: agente_pqrs
+
+services:
+  postgres_db:
+    image: postgres:16-alpine
+    container_name: pqr_postgres_db
+    restart: always
+    environment:
+      POSTGRES_USER: udec_admin
+      POSTGRES_PASSWORD: udec_password_secure_2026
+      POSTGRES_DB: agente_pqr_db
+      TZ: America/Bogota
+    ports:
+      - "5432:5432"
+    volumes:
+      - pqr_pgdata:/var/lib/postgresql/data
+      - ./infrastructure/sql/init_schema.sql:/docker-entrypoint-initdb.d/01_init_schema.sql:ro
+    networks: [pqr_network]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U udec_admin -d agente_pqr_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  fastapi_orquestador:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: pqr_fastapi_backend
+    restart: on-failure
+    dns: [8.8.8.8, 8.8.4.4]
+    env_file: [./backend/.env]
+    environment:
+      TZ: America/Bogota
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "sisn8n.ucundinamarca.edu.co:172.16.8.31"
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres_db:
+        condition: service_healthy
+    networks: [pqr_network, dify_red_interna]
+
+  frontend_dashboard:
+    build:
+      context: ./frontend_dashboard
+      args:
+        PUBLIC_URL: /pqrs/dashboard
+        REACT_APP_API_URL: /pqrs
+    container_name: pqr_frontend_dashboard
+    restart: unless-stopped
+    networks: [pqr_network]
+
+  frontend_widget:
+    build:
+      context: ./frontend_widget
+      args:
+        PUBLIC_URL: https://appem.ucundinamarca.edu.co/pqrs/widget
+        REACT_APP_API_URL: https://appem.ucundinamarca.edu.co/pqrs
+    container_name: pqr_frontend_widget
+    restart: unless-stopped
+    networks: [pqr_network]
+
+  pqr_gateway:
+    image: nginx:1.27-alpine
+    container_name: pqr_gateway
+    restart: unless-stopped
+    volumes:
+      - ./infrastructure/nginx/gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:8090:80"
+    depends_on: [frontend_dashboard, frontend_widget, fastapi_orquestador]
+    networks: [pqr_network]
+
+volumes:
+  pqr_pgdata:
+    name: pqr_postgres_data
+
+networks:
+  pqr_network:
+    name: pqr_internal_network
+    driver: bridge
+  dify_red_interna:
+    external: true
+    name: docker_default

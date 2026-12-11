@@ -196,11 +196,13 @@ const Widget = () => {
               ¿Necesitas ayuda? Habla con nuestro agente
             </div>
           )}
-          <button className="udec-launcher-btn" onClick={() => setAbierto(true)}>
-            <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
-              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/>
-            </svg>
-          </button>
+          <button className="udec-launcher-btn" onClick={() => setAbierto(true)} aria-label="Abrir agente PQR">
+<img
+    src={`${process.env.PUBLIC_URL}/icono-agente.png`}
+    alt=""
+    className="udec-launcher-img"
+  />
+</button>
         </div>
       )}
 
@@ -235,7 +237,7 @@ const Widget = () => {
                   {/* Ícono de Usuario */}
                   <div className="udec-input-group">
                     <span className="udec-input-icon">
-                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+&                      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
                     </span>
                     <input type="text" name="nombre" value={formData.nombre} onChange={handleInputChange} placeholder="Nombre Completo" required />
                   </div>

@@ -53,8 +53,9 @@ services:
     # --------> INYECCIÓN HOST GATEWAY <--------
     extra_hosts:
       - "host.docker.internal:host-gateway"
+      - "sisn8n.ucundinamarca.edu.co:172.16.8.31"
     ports:
-      - "8000:8000"
+      - "8001:8000"
     volumes:
       - ../../backend:/app
     depends_on:

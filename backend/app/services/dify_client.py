@@ -45,7 +45,7 @@ async def consultar_agente_dify(pregunta: str, identificador_usuario: str) -> di
     logger.info(f">>> [AUDITORÍA DE RED] Destino HTTP: {DIFY_URL}/chat-messages | Hilo Dify: '{conversacion_dify_actual or 'NUEVO'}'")
 
     try:
-        async with httpx.AsyncClient(timeout=45.0) as client:
+        async with httpx.AsyncClient(timeout=120.0) as client:
             response = await client.post(f"{DIFY_URL}/chat-messages", json=payload, headers=headers)
             
             # Si el conversation_id expiró o cambió de App en Dify, reintentar como hilo nuevo

@@ -9,12 +9,15 @@ import axios from 'axios';
 
 // En produccion (nginx, mismo dominio) defina REACT_APP_API_URL vacio: las rutas seran relativas (/api/...).
 // En desarrollo, sin variable, apunta a localhost:8000.
-export const API_URL = process.env.REACT_APP_API_URL !== undefined ? process.env.REACT_APP_API_URL : 'http://localhost:8000';
+export const API_URL = process.env.REACT_APP_API_URL !== undefined ? process.env.REACT_APP_API_URL : 'http://localhost:8001';
 
 // URL base para WebSocket, derivada de API_URL (o del dominio actual si API_URL es relativo)
-export const WS_URL = API_URL
+// Ruta base cuando la consola se publica bajo una subruta (ej. /pqrs). Vacía = en la raíz del dominio.
+export const BASE_PATH = process.env.REACT_APP_BASE_PATH || '';
+
+export const WS_URL = /^https?:/i.test(API_URL)
   ? API_URL.replace(/^http/, 'ws')
-  : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}`;
+  : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}${API_URL}`;
 const CLAVE = 'udec_pqr_sesion';
 const CLAVE_AVISO = 'udec_pqr_aviso';
 
@@ -49,7 +52,7 @@ export function cerrarSesion(aviso) {
     sessionStorage.removeItem(CLAVE);
     if (aviso) sessionStorage.setItem(CLAVE_AVISO, aviso);
   } catch (e) { /* nada */ }
-  window.location.assign('/');
+  window.location.assign((process.env.REACT_APP_BASE_PATH || '') + '/');
 }
 export function leerAviso() {
   try {
@@ -66,7 +69,7 @@ export const puedeVer = (rol, seccion) => {
 };
 
 // -------- ¿esta URL es de nuestra API? y ¿es el inicio de sesión? --------
-const esApi = (url) => typeof url === 'string' && (url.startsWith(API_URL) || url.startsWith('/api/'));
+const esApi = (url) => typeof url === 'string' && ((API_URL !== '' && url.startsWith(API_URL)) || url.startsWith('/api/'));
 const esLogin = (url) => typeof url === 'string' && url.includes('/api/v1/auth/login');
 
 // -------- fetch --------
@@ -110,3 +113,5 @@ axios.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+

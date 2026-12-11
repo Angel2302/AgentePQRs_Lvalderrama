@@ -30,7 +30,7 @@ function App() {
   const soloAdmin = (pagina) => (esAsesor ? <Navigate to="/admin/bandeja" replace /> : pagina);
 
   return (
-    <Router>
+    <Router basename={process.env.PUBLIC_URL}>
       <DashboardLayout>
         <Routes>
           <Route path="/" element={<Navigate to="/admin/bandeja" replace />} />
